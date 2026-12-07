@@ -41,8 +41,6 @@ interface PlayEventDao {
   @Query("SELECT COALESCE(SUM(listenedMs), 0) FROM play_events WHERE eventType = 'playback' AND year = :year")
   suspend fun sumListenMs(year: Int): Long
 
-  @Query("SELECT COUNT(*) FROM play_events WHERE eventType = 'playback' AND year = :year AND completed = 1")
-  suspend fun countCompleted(year: Int): Int
 
   @Query("SELECT COUNT(DISTINCT day) FROM play_events WHERE eventType = 'playback' AND year = :year")
   suspend fun countListenDays(year: Int): Int
@@ -75,6 +73,19 @@ interface PlayEventDao {
   @Query("SELECT MIN(startedAt) FROM play_events WHERE eventType = 'playback'")
   suspend fun earliestPlaybackAt(): Long?
 
+  @Query("SELECT COUNT(*) FROM play_events WHERE eventType = 'playback' AND year = :year AND completed = 1")
+  suspend fun countCompleted(year: Int): Int
+
+  /** 「有效播放」总次数：供重复度这类指标使用，**不参与排行榜排序**。 */
+  @Query(
+    """
+    SELECT COUNT(*) FROM play_events
+    WHERE eventType = 'playback' AND year = :year
+      AND (listenRatio >= :playThreshold OR listenedMs >= :minListenedMs)
+    """
+  )
+  suspend fun countValidPlays(year: Int, playThreshold: Double, minListenedMs: Long): Int
+
   // 跳过次数：手动切歌（下一首/上一首）且发生在曲目前 [skipRatio] 以内
   @Query(
     """
@@ -86,15 +97,6 @@ interface PlayEventDao {
   )
   suspend fun countSkipped(year: Int, skipRatio: Double): Int
 
-  /** 「有效播放」总次数：供重复度等比率指标使用，口径与榜单的 plays 列一致。 */
-  @Query(
-    """
-    SELECT COUNT(*) FROM play_events
-    WHERE eventType = 'playback' AND year = :year
-      AND (listenRatio >= :minRatio OR listenedMs >= :minListenedMs)
-    """
-  )
-  suspend fun countValidPlays(year: Int, minRatio: Double, minListenedMs: Long): Int
 
   // 年度第一首 / 最后一首（按开始时间）
   @Query("SELECT * FROM play_events WHERE eventType = 'playback' AND year = :year ORDER BY startedAt ASC LIMIT 1")
@@ -112,7 +114,7 @@ interface PlayEventDao {
       (SELECT albumSnapshot FROM play_events e2 WHERE e2.canonicalId = e1.canonicalId AND e2.eventType = 'playback' AND e2.year = :year ORDER BY e2.startedAt DESC LIMIT 1) AS album,
       SUM(listenedMs) AS listenedMs,
       COALESCE(SUM(playScore), 0) AS playScore,
-      SUM(CASE WHEN (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays
+      COUNT(*) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year
     GROUP BY canonicalId
@@ -120,19 +122,14 @@ interface PlayEventDao {
     LIMIT :limit
     """
   )
-  suspend fun topSongs(
-    year: Int,
-    limit: Int,
-    minRatio: Double,
-    minListenedMs: Long
-  ): List<TopPlayItem>
+  suspend fun topSongs(year: Int, limit: Int): List<TopPlayItem>
 
   @Query(
     """
     SELECT artistSnapshot AS name,
       SUM(listenedMs) AS listenedMs,
       COALESCE(SUM(playScore), 0) AS playScore,
-      SUM(CASE WHEN (listenRatio >= :minRatio OR listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays,
+      COUNT(*) AS plays,
       COUNT(DISTINCT canonicalId) AS songs
     FROM play_events
     WHERE eventType = 'playback' AND year = :year
@@ -144,19 +141,14 @@ interface PlayEventDao {
     LIMIT :limit
     """
   )
-  suspend fun topArtists(
-    year: Int,
-    limit: Int,
-    minRatio: Double,
-    minListenedMs: Long
-  ): List<TopArtistItem>
+  suspend fun topArtists(year: Int, limit: Int): List<TopArtistItem>
 
   @Query(
     """
     SELECT albumSnapshot AS name,
       SUM(listenedMs) AS listenedMs,
       COALESCE(SUM(playScore), 0) AS playScore,
-      SUM(CASE WHEN (listenRatio >= :minRatio OR listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays,
+      COUNT(*) AS plays,
       COUNT(DISTINCT canonicalId) AS songs
     FROM play_events
     WHERE eventType = 'playback' AND year = :year
@@ -165,12 +157,7 @@ interface PlayEventDao {
     LIMIT :limit
     """
   )
-  suspend fun topAlbums(
-    year: Int,
-    limit: Int,
-    minRatio: Double,
-    minListenedMs: Long
-  ): List<TopAlbumItem>
+  suspend fun topAlbums(year: Int, limit: Int): List<TopAlbumItem>
 
   @Query(
     """
@@ -294,7 +281,7 @@ interface PlayEventDao {
       (SELECT albumSnapshot FROM play_events e2 WHERE e2.canonicalId = e1.canonicalId AND e2.eventType = 'playback' AND e2.year = :year ORDER BY e2.startedAt DESC LIMIT 1) AS album,
       COALESCE(SUM(listenedMs), 0) AS listenedMs,
       COALESCE(SUM(playScore), 0) AS playScore,
-      SUM(CASE WHEN (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays
+      COUNT(*) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year AND e1.hour BETWEEN 0 AND 5
     GROUP BY canonicalId
@@ -302,12 +289,7 @@ interface PlayEventDao {
     LIMIT :limit
     """
   )
-  suspend fun lateNightTopSongs(
-    year: Int,
-    limit: Int,
-    minRatio: Double,
-    minListenedMs: Long
-  ): List<TopPlayItem>
+  suspend fun lateNightTopSongs(year: Int, limit: Int): List<TopPlayItem>
 
   @Query("SELECT COUNT(*) FROM play_events")
   suspend fun countAll(): Int

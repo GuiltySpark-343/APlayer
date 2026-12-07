@@ -46,7 +46,7 @@ ReportScreen（页面）
 | R4 | ~~新增歌曲~~ | 已移除：`song_added` 是“首次播放时补登记”的，库里原有的歌会被全部算成新增，数字没有意义 | — | — | — | 已取消 |
 | R5 | TOP 歌曲/歌手/专辑 | **按播放次数（`COUNT(*)`）降序**，同次数按 Σ`listenedMs` | 已有 | 无 | 榜单 | **P0** |
 | R6 | 来源占比 | 按 `source` 分组，**中文文案** | `sourceBreakdown` | 无（文案映射） | 列表/环形图 | **P0** |
-| R7 | 跳过 / 完整率 | 跳过=手动切歌（`endReason ∈ {SKIP_TO_NEXT,SKIP_TO_PREVIOUS}`）且 `listenRatio < 0.05`；完整=`completed` | 需新增 `endReason` 计数 | `countSkipped(year)` + `skipRanking(year, limit)` | 榜单（跳过排行）/进度 | **P0** |
+| R7 | 跳过 / 完整率 | 跳过=手动切歌（`endReason ∈ {SKIP_TO_NEXT,SKIP_TO_PREVIOUS}`）且 `listenRatio < 0.25`（原 0.05，已按 5.1.3 收敛）；完整=`completed` | 需新增 `endReason` 计数 | `countSkipped(year)` + `skipRanking(year, limit)` | 榜单（跳过排行）/进度 | **P0** |
 | R8 | 重复 vs 探索 | 重复度=有效事件/去重歌曲；探索度=首次收听/去重歌曲 | 已有字段可算 | 无 | 双指标 | **P0** |
 | R9 | 年度第一首 / 最后一首 | `MIN/MAX(startedAt)` 对应歌曲 | 需新增 | `firstAndLastEvent(year)` | 卡片 | **P0** |
 | R10 | 年度歌单一键生成 | 取 TOP N 或循环最多，写入本地歌单 | `topSongs` + `PlayListRepository` | 无（写歌单） | 按钮 | **P0** |
@@ -85,7 +85,7 @@ ReportScreen（页面）
 **第二版（按累计时长）的问题**：`ORDER BY SUM(listenedMs)` 修掉了刷榜，但**引入长曲子偏差** ——
 10 分钟的长曲听 9 次就 1.5 小时，压过听了 17 次的 3 分钟短歌。真机验证时 `All Too Well (10 分钟版)` 因此排到第一。
 
-**最终口径：按 `SUM(playScore)` 排序。**
+**最终口径：按 `SUM(playScore)` 排序，且排行榜不掺任何阈值。**
 `playScore` 每条事件等于 `listenRatio`，求和即「听歌百分比之和」，
 等价于 `Σ(单次收听时长 / 单曲时长)` = **相当于完整听了几遍**，天然抵消曲长差异。
 
@@ -93,14 +93,17 @@ ReportScreen（页面）
 | --- | --- | --- |
 | **排序主键** | `COALESCE(SUM(playScore),0) DESC` | 百分比之和（= 等效完整遍数） |
 | 次序键 | `SUM(listenedMs) DESC` | 遍数相同再比真实时长 |
-| 「次数」口径 | 只数**有效播放**：`listenRatio ≥ 0.6` 或 `listenedMs ≥ 120000` | 用 `SUM(CASE WHEN ... THEN 1 ELSE 0 END)`，**不再用 `COUNT(*)`** |
-| 行过滤 | **不做** | 整首歌不会被门槛整条踢出榜单；短跳过因 ratio 极小只贡献极小分数，自然沉底 |
+| 「次数」 | **`COUNT(*)`，不筛选** | 排行榜不按是否通过 0.9 / 0.8 / 0.25 计算 |
+| 行过滤 | **不做** | 短跳过 ratio 极小，只贡献极小分数，自然沉底 |
+
+> **2026-10-28 最后修订（用户明确要求）**：排行榜**不得**用"通过了 0.9/0.8/0.25 阈值的事件"来算。
+> 排序只看 `SUM(playScore)`，次数就是全量 `COUNT(*)`。阈值只用于**指标口径**（有效播放/跳过/完整），
+> 与排行榜解耦。
 
 界面上把**遍数**作为榜单右侧主指标（`stat_rounds_unit` =「%1$s 遍」），
 下面一行才是「次数 · 时长」——否则用户看不出排序依据。
 
-常量集中在 `data/db/room/dao/PlayEventMetrics.kt`（`MIN_VALID_LISTEN_RATIO` / `MIN_VALID_LISTENED_MS`），
-**不要在各条 SQL 里写裸字面量**；`COMPLETE_LISTEN_RATIO` 由录制器直接引用。
+常量集中在 `data/db/room/dao/PlayEventMetrics.kt`，**不要在各条 SQL 里写裸字面量**。
 
 本地 SQLite 用源码里的 SQL 原文验证（构造 10 分钟长曲 9 次 vs 3 分钟短歌 17 次）：
 
@@ -149,19 +152,23 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
   海报文案「其中 N 首是第一次遇见」随之为 300。
 
 > 注意别把三个阈值混为一谈：`EFFECTIVE_THRESHOLD = 0.1` 决定**事件是否落库**，
-> `MIN_VALID_LISTEN_RATIO = 0.6` 决定**是否计入次数**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**。
+> `PLAY_THRESHOLD = 0.25` 决定**有效播放/跳过**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**；
+> **排行榜不用任何阈值**，只按 `SUM(playScore)` 排序、次数取 `COUNT(*)`。
 
-#### 5.1.3 跳过阈值不再硬编码（2026-10-28 修订）
+#### 5.1.3 阈值收敛：一个 0.25 + 一个 0.9（2026-10-28 最终）
 
-`countSkipped` 与 `skipRanking` 两条 SQL 原本各写了一份字面量 `0.05`，靠注释提醒与录制器保持一致——
-这正是最容易"改一处漏一处"的形态。现改为：
+早期并存过 4 个阈值（落库 0.1 / 跳过 0.05 / 完整 0.9 / 自然结束 0.8），互相重叠、解释成本高。
+最终只保留两个，各管一件事：
 
-- 常量 `PlayEventMetrics.SKIP_RATIO_THRESHOLD = 0.05`（单一事实来源）；
-- 两条 SQL 改用 `:skipRatio` 参数，仓库层传该常量；
-- 录制器删除自己的 `private const val SKIP_RATIO_THRESHOLD`，直接引用共享常量。
+| 常量 | 值 | 作用 | 谁在用 |
+| --- | --- | --- | --- |
+| `PlayEventMetrics.PLAY_THRESHOLD` | **0.25** | ≥25% = 有效播放；<25% 的手动切歌 = 跳过 | 录制器落库、`countSkipped`、`skipRanking`、`countValidPlays` |
+| `PlayEventMetrics.COMPLETE_LISTEN_RATIO` | **0.9** | 完整播放 | `countCompleted`、完整率 |
+| `PlayEventRecorder.NATURAL_END_MIN_RATIO` | 0.8 | 自然结束的另一道下限（堵"拖回开头"） | 录制器 |
 
-验收：`PlayEventDao.kt` 内已无裸 `0.05`（grep 证明），录制器无本地重复常量。
-
+落库阈值与跳过阈值**合并成同一个 0.25**；两条跳过 SQL 改用 `:skipRatio` 参数，
+`PlayEventDao.kt` 内已无裸 `0.05`，录制器也没有重复常量。
+**这一切只影响指标口径，不影响排行榜**（见 5.1 最后修订）。
 #### 5.1.4 「重复度」改用有效播放（2026-10-28 修订）
 
 原式 `重复度 = 总播放次数 / 歌曲数`，把「点了就切」也算成听了一遍。现改为

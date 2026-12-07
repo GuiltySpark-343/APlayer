@@ -165,23 +165,21 @@ class PlayEventRecorder(
     } else {
       0.0
     }
-    // NATURAL_END 有三个来源：真正播完、自动切下一首、以及"用户把进度拖回开头"。
-    // 前两者 ratio 本来就 ≈1，所以自然结束必须再加一道 ratio 下限，
-    // 否则手动拖回开头（ratio 可能只有 0.3）会被误判成完整播放。
+    // 落库分界：≥25% 算有效播放；低于该线的手动切歌单独放行（否则跳过统计永远是 0）。
+    val isEffective = if (durationMs > 0) {
+      ratio >= PlayEventMetrics.PLAY_THRESHOLD
+    } else {
+      s.listenedMs >= MIN_LISTEN_MS_UNKNOWN_DURATION
+    }
+    // 完整播放是**另一个概念**：听完率 ≥90%，或自然结束且 ≥80%。
+    // NATURAL_END 也包含"用户把进度拖回开头"，所以自然结束必须再加 ratio 下限。
     val naturalEnd = endReason == PlayEventEndReason.NATURAL_END
     val completed = durationMs > 0 &&
         (ratio >= PlayEventMetrics.COMPLETE_LISTEN_RATIO ||
             (naturalEnd && ratio >= NATURAL_END_MIN_RATIO))
-    val isEffective = if (durationMs > 0) {
-      ratio >= EFFECTIVE_THRESHOLD
-    } else {
-      s.listenedMs >= MIN_LISTEN_MS_UNKNOWN_DURATION
-    }
-    // 前 SKIP_RATIO_THRESHOLD 内手动切歌 = 跳过。这类会话本来就低于有效阈值，
-    // 若按通用规则丢弃，跳过统计永远是 0，所以单独放行。
     val isManualSkip = endReason == PlayEventEndReason.SKIP_TO_NEXT ||
         endReason == PlayEventEndReason.SKIP_TO_PREVIOUS
-    val isEarlySkip = isManualSkip && durationMs > 0 && ratio < PlayEventMetrics.SKIP_RATIO_THRESHOLD
+    val isEarlySkip = isManualSkip && !isEffective
 
     lastEventEndedAt = endedAt
     if ((!isEffective && !isEarlySkip) || !s.song.valid()) return
@@ -286,12 +284,11 @@ class PlayEventRecorder(
     private const val MAX_SEEK_GAP = 2500L
     private const val LOOP_RESET_THRESHOLD = 1000L
 
-    /** 事件"是否落库"的阈值：听到 10% 就算一条事件，早跳过另有豁免。不是榜单口径。 */
-    private const val EFFECTIVE_THRESHOLD = 0.1
+    /** 时长未知时的兜底：实听 ≥1s 才算有效（时长已知时走 25% 阈值）。 */
+    private const val MIN_LISTEN_MS_UNKNOWN_DURATION = 1000L
 
     /** 自然结束时认定"完整"的听完率下限（见 finishSession 注释）。 */
     private const val NATURAL_END_MIN_RATIO = 0.8
-    private const val MIN_LISTEN_MS_UNKNOWN_DURATION = 1000L
     private const val SESSION_GAP_MS = 30L * 60L * 1000L
   }
 }

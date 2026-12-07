@@ -19,10 +19,10 @@ import remix.myplayer.data.db.room.dao.WeekdayCount
 data class AnnualReport(
   val year: Int,
   val plays: Int,
-  /** 有效播放次数（听完率 ≥0.6 或实听 ≥2 分钟），榜单「次数」与此同口径。 */
+  /** 有效播放次数（≥25% 或实听 ≥2 分钟）。用于「重复度」，**不参与排行榜排序**。 */
   val validPlays: Int = 0,
-  val listenScore: Double,
   val completedPlays: Int,
+  val listenScore: Double,
   val listenMs: Long,
   val listenedDays: Int,
   val distinctSongs: Int,

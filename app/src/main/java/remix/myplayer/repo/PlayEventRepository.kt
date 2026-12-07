@@ -83,10 +83,10 @@ class PlayEventRepoImpl @Inject constructor(
       year = year,
       plays = playEventDao.countByYear(year),
       validPlays = playEventDao.countValidPlays(
-        year, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
+        year, PlayEventMetrics.PLAY_THRESHOLD, PlayEventMetrics.MIN_VALID_LISTENED_MS
       ),
-      listenScore = playEventDao.sumPlayScore(year),
       completedPlays = playEventDao.countCompleted(year),
+      listenScore = playEventDao.sumPlayScore(year),
       listenMs = playEventDao.sumListenMs(year),
       listenedDays = playEventDao.countListenDays(year),
       distinctSongs = playEventDao.countDistinctSongs(year),
@@ -96,18 +96,12 @@ class PlayEventRepoImpl @Inject constructor(
       addedSongs = countLibraryAdded(yearStart, yearEnd),
       trackingStartAt = trackingStartAt,
       coverageComplete = trackingStartAt == null || trackingStartAt <= yearStart,
-      skippedPlays = playEventDao.countSkipped(year, PlayEventMetrics.SKIP_RATIO_THRESHOLD),
+      skippedPlays = playEventDao.countSkipped(year, PlayEventMetrics.PLAY_THRESHOLD),
       firstPlay = playEventDao.firstEvent(year)?.toMoment(),
       lastPlay = playEventDao.lastEvent(year)?.toMoment(),
-      topSongs = playEventDao.topSongs(
-        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
-      ),
-      topArtists = playEventDao.topArtists(
-        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
-      ),
-      topAlbums = playEventDao.topAlbums(
-        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
-      ),
+      topSongs = playEventDao.topSongs(year, TOP_LIMIT),
+      topArtists = playEventDao.topArtists(year, TOP_LIMIT),
+      topAlbums = playEventDao.topAlbums(year, TOP_LIMIT),
       monthDistribution = playEventDao.monthDistribution(year),
       hourDistribution = playEventDao.hourDistribution(year),
       sourceBreakdown = playEventDao.sourceBreakdown(year),
@@ -115,10 +109,8 @@ class PlayEventRepoImpl @Inject constructor(
       dailyDistribution = playEventDao.dailyDistribution(year),
       loopTop = playEventDao.loopRanking(year, TOP_LIMIT),
       genreBreakdown = playEventDao.genreBreakdown(year, TOP_LIMIT),
-      lateNightTopSongs = playEventDao.lateNightTopSongs(
-        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
-      ),
-      skipTop = playEventDao.skipRanking(year, TOP_LIMIT, PlayEventMetrics.SKIP_RATIO_THRESHOLD),
+      lateNightTopSongs = playEventDao.lateNightTopSongs(year, TOP_LIMIT),
+      skipTop = playEventDao.skipRanking(year, TOP_LIMIT, PlayEventMetrics.PLAY_THRESHOLD),
       genreByQuarter = playEventDao.genreByQuarter(year)
     )
   }

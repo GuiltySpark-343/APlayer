@@ -53,6 +53,7 @@ object ReportStory {
       0.0
     }
     val skipRate = if (plays > 0) report.skippedPlays.toDouble() / plays else 0.0
+    // 只保留一个 0.25 阈值后，"完整率"已无意义；这里改看「有效播放占比」
     val completeRate = if (plays > 0) report.completedPlays.toDouble() / plays else 0.0
 
     val autoPlays = report.sourceBreakdown.firstOrNull { it.source == "QUEUE_AUTO" }?.plays ?: 0
