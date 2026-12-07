@@ -77,23 +77,40 @@ ReportScreen（页面）
 
 > 若接口较多，建议在 `AnnualReport` 上按 Section 分组扩展（如 `timeSection` / `funSection`），保持“一次聚合、一次返回”。
 
-### 5.1 榜单口径（2026-10-28 修订，取代原「按次数排序」）
+### 5.1 榜单口径（2026-10-28 两次修订，最终按「百分比之和」排序）
 
-原实现三条榜单查询都是 `ORDER BY plays DESC, listenedMs DESC`，且 `COUNT(*)` 把所有播放事件都算一次，
-于是**「总共只听 33 分钟、却被放了 20 次」的歌能排到第一**（真机数据里出现过）。现改为：
+**第一版的问题**：三条榜单查询都是 `ORDER BY plays DESC, listenedMs DESC`，且 `COUNT(*)` 把所有播放事件都算一次，
+于是「总共只听 33 分钟、却被放了 20 次」的歌能排到第一（真机数据里出现过）。
+
+**第二版（按累计时长）的问题**：`ORDER BY SUM(listenedMs)` 修掉了刷榜，但**引入长曲子偏差** ——
+10 分钟的长曲听 9 次就 1.5 小时，压过听了 17 次的 3 分钟短歌。真机验证时 `All Too Well (10 分钟版)` 因此排到第一。
+
+**最终口径：按 `SUM(playScore)` 排序。**
+`playScore` 每条事件等于 `listenRatio`，求和即「听歌百分比之和」，
+等价于 `Σ(单次收听时长 / 单曲时长)` = **相当于完整听了几遍**，天然抵消曲长差异。
 
 | 规则 | 取值 | 说明 |
 | --- | --- | --- |
-| 有效播放门槛 | `listenRatio ≥ 0.6` **或** `listenedMs ≥ 120000` | 前者排除「点了就切」；后者兜底时长未知（`durationMs=0` → ratio=0）的文件 |
-| 排序主键 | `SUM(listenedMs) DESC` | 累计收听时长，即用户要的"播放时间比例累计" |
-| 次序键 | `plays DESC` | 时长相同再比有效次数 |
-| 统计口径 | 榜单内的 `plays` 只数**有效播放** | 与「总播放次数」不是同一个数，不要混用 |
+| **排序主键** | `COALESCE(SUM(playScore),0) DESC` | 百分比之和（= 等效完整遍数） |
+| 次序键 | `SUM(listenedMs) DESC` | 遍数相同再比真实时长 |
+| 「次数」口径 | 只数**有效播放**：`listenRatio ≥ 0.6` 或 `listenedMs ≥ 120000` | 用 `SUM(CASE WHEN ... THEN 1 ELSE 0 END)`，**不再用 `COUNT(*)`** |
+| 行过滤 | **不做** | 整首歌不会被门槛整条踢出榜单；短跳过因 ratio 极小只贡献极小分数，自然沉底 |
+
+界面上把**遍数**作为榜单右侧主指标（`stat_rounds_unit` =「%1$s 遍」），
+下面一行才是「次数 · 时长」——否则用户看不出排序依据。
 
 常量集中在 `data/db/room/dao/PlayEventMetrics.kt`（`MIN_VALID_LISTEN_RATIO` / `MIN_VALID_LISTENED_MS`），
-**不要在各条 SQL 里写裸字面量**；`COMPLETE_LISTEN_RATIO` 需与 `PlayEventRecorder.COMPLETE_THRESHOLD` 保持一致。
+**不要在各条 SQL 里写裸字面量**；`COMPLETE_LISTEN_RATIO` 由录制器直接引用。
 
-本地 SQLite 用源码里的 SQL 原文验证：旧口径第一名是「33 分钟 / 20 次」，新口径下该歌不进榜、
-第一名变为「48 分钟 / 13 次」，且时长严格降序。
+本地 SQLite 用源码里的 SQL 原文验证（构造 10 分钟长曲 9 次 vs 3 分钟短歌 17 次）：
+
+| 口径 | 排名 |
+| --- | --- |
+| 按累计时长（第二版） | ①长曲 85 分 / **8.55 遍** ②短歌 49 分 / **16.53 遍** |
+| **按百分比之和（最终）** | ①**短歌 16.53 遍** ②长曲 8.55 遍 |
+
+真机复核：`All Too Well (Ten Minute Version)` 从第 1 名掉出前 10，`So High School`（17 遍）登顶，
+榜单严格按遍数降序。
 
 #### 5.1.1 完播判定（同批修订）
 

@@ -366,7 +366,7 @@ private fun MetricItem(label: String, value: String) {
 private fun TopSongsCard(report: AnnualReport) {
   StoryCard(title = stringResource(R.string.stat_top_songs)) {
     report.topSongs.forEachIndexed { index, item ->
-      RankRow(index + 1, item.title, item.artist, item.listenedMs, item.plays)
+      RankRow(index + 1, item.title, item.artist, item.listenedMs, item.plays, item.playScore)
     }
   }
 }
@@ -375,7 +375,7 @@ private fun TopSongsCard(report: AnnualReport) {
 private fun TopArtistsCard(report: AnnualReport) {
   StoryCard(title = stringResource(R.string.stat_top_artists)) {
     report.topArtists.forEachIndexed { index, item ->
-      RankRow(index + 1, item.name, "", item.listenedMs, item.plays)
+      RankRow(index + 1, item.name, "", item.listenedMs, item.plays, item.playScore)
     }
   }
 }
@@ -384,7 +384,7 @@ private fun TopArtistsCard(report: AnnualReport) {
 private fun TopAlbumsCard(report: AnnualReport) {
   StoryCard(title = stringResource(R.string.stat_top_albums)) {
     report.topAlbums.forEachIndexed { index, item ->
-      RankRow(index + 1, item.name, "", item.listenedMs, item.plays)
+      RankRow(index + 1, item.name, "", item.listenedMs, item.plays, item.playScore)
     }
   }
 }
@@ -426,8 +426,19 @@ private fun SkipCard(report: AnnualReport) {
   }
 }
 
+/**
+ * 榜单行。右侧主指标是**遍数**（百分比之和 = 相当于完整听了几遍），
+ * 它才是排序依据；次数与时长退居说明行，否则用户看不出为什么这么排。
+ */
 @Composable
-private fun RankRow(rank: Int, title: String, subtitle: String, listenMs: Long, plays: Int) {
+private fun RankRow(
+  rank: Int,
+  title: String,
+  subtitle: String,
+  listenMs: Long,
+  plays: Int,
+  rounds: Double
+) {
   val context = LocalContext.current
   Row(
     modifier = Modifier
@@ -444,10 +455,13 @@ private fun RankRow(rank: Int, title: String, subtitle: String, listenMs: Long, 
     }
     Column(horizontalAlignment = Alignment.End) {
       TextPrimary(
-        text = stringResource(R.string.stat_plays_unit, plays),
+        text = stringResource(R.string.stat_rounds_unit, "%.1f".format(rounds)),
         fontSize = LocalReportTokens.current.bodySize
       )
-      TextSecondary(text = formatTime(context, listenMs), fontSize = LocalReportTokens.current.captionSize)
+      TextSecondary(
+        text = stringResource(R.string.stat_plays_unit, plays) + " · " + formatTime(context, listenMs),
+        fontSize = LocalReportTokens.current.captionSize
+      )
     }
   }
 }
@@ -589,7 +603,7 @@ private fun LateNightCard(report: AnnualReport) {
       Spacer(Modifier.height(8.dp))
       TextSecondary(text = stringResource(R.string.stat_late_night_top), fontSize = LocalReportTokens.current.captionSize)
       report.lateNightTopSongs.take(3).forEachIndexed { index, item ->
-        RankRow(index + 1, item.title, item.artist, item.listenedMs, item.plays)
+        RankRow(index + 1, item.title, item.artist, item.listenedMs, item.plays, item.playScore)
       }
     }
   }

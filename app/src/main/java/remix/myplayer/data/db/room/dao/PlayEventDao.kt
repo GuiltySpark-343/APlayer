@@ -98,13 +98,12 @@ interface PlayEventDao {
       (SELECT artistSnapshot FROM play_events e2 WHERE e2.canonicalId = e1.canonicalId AND e2.eventType = 'playback' AND e2.year = :year ORDER BY e2.startedAt DESC LIMIT 1) AS artist,
       (SELECT albumSnapshot FROM play_events e2 WHERE e2.canonicalId = e1.canonicalId AND e2.eventType = 'playback' AND e2.year = :year ORDER BY e2.startedAt DESC LIMIT 1) AS album,
       SUM(listenedMs) AS listenedMs,
-      SUM(playScore) AS playScore,
-      COUNT(*) AS plays
+      COALESCE(SUM(playScore), 0) AS playScore,
+      SUM(CASE WHEN (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year
-      AND (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs)
     GROUP BY canonicalId
-    ORDER BY listenedMs DESC, plays DESC
+    ORDER BY playScore DESC, listenedMs DESC
     LIMIT :limit
     """
   )
@@ -119,16 +118,16 @@ interface PlayEventDao {
     """
     SELECT artistSnapshot AS name,
       SUM(listenedMs) AS listenedMs,
-      COUNT(*) AS plays,
+      COALESCE(SUM(playScore), 0) AS playScore,
+      SUM(CASE WHEN (listenRatio >= :minRatio OR listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays,
       COUNT(DISTINCT canonicalId) AS songs
     FROM play_events
     WHERE eventType = 'playback' AND year = :year
       AND artistSnapshot IS NOT NULL
       AND TRIM(artistSnapshot) != ''
       AND LOWER(TRIM(artistSnapshot)) NOT IN ('<unknown>', 'unknown', 'unknown artist', '<unknown artist>')
-      AND (listenRatio >= :minRatio OR listenedMs >= :minListenedMs)
     GROUP BY artistSnapshot
-    ORDER BY listenedMs DESC, plays DESC
+    ORDER BY playScore DESC, listenedMs DESC
     LIMIT :limit
     """
   )
@@ -143,13 +142,13 @@ interface PlayEventDao {
     """
     SELECT albumSnapshot AS name,
       SUM(listenedMs) AS listenedMs,
-      COUNT(*) AS plays,
+      COALESCE(SUM(playScore), 0) AS playScore,
+      SUM(CASE WHEN (listenRatio >= :minRatio OR listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays,
       COUNT(DISTINCT canonicalId) AS songs
     FROM play_events
     WHERE eventType = 'playback' AND year = :year
-      AND (listenRatio >= :minRatio OR listenedMs >= :minListenedMs)
     GROUP BY albumSnapshot
-    ORDER BY listenedMs DESC, plays DESC
+    ORDER BY playScore DESC, listenedMs DESC
     LIMIT :limit
     """
   )
@@ -282,12 +281,11 @@ interface PlayEventDao {
       (SELECT albumSnapshot FROM play_events e2 WHERE e2.canonicalId = e1.canonicalId AND e2.eventType = 'playback' AND e2.year = :year ORDER BY e2.startedAt DESC LIMIT 1) AS album,
       COALESCE(SUM(listenedMs), 0) AS listenedMs,
       COALESCE(SUM(playScore), 0) AS playScore,
-      COUNT(*) AS plays
+      SUM(CASE WHEN (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs) THEN 1 ELSE 0 END) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year AND e1.hour BETWEEN 0 AND 5
-      AND (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs)
     GROUP BY canonicalId
-    ORDER BY listenedMs DESC, plays DESC
+    ORDER BY playScore DESC, listenedMs DESC
     LIMIT :limit
     """
   )
@@ -336,6 +334,7 @@ data class TopPlayItem(
 data class TopArtistItem(
   val name: String,
   val listenedMs: Long,
+  val playScore: Double,
   val plays: Int,
   val songs: Int
 )
@@ -343,6 +342,7 @@ data class TopArtistItem(
 data class TopAlbumItem(
   val name: String,
   val listenedMs: Long,
+  val playScore: Double,
   val plays: Int,
   val songs: Int
 )
