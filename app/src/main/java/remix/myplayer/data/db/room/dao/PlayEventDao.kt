@@ -102,12 +102,18 @@ interface PlayEventDao {
       COUNT(*) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year
+      AND (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs)
     GROUP BY canonicalId
-    ORDER BY plays DESC, listenedMs DESC
+    ORDER BY listenedMs DESC, plays DESC
     LIMIT :limit
     """
   )
-  suspend fun topSongs(year: Int, limit: Int): List<TopPlayItem>
+  suspend fun topSongs(
+    year: Int,
+    limit: Int,
+    minRatio: Double,
+    minListenedMs: Long
+  ): List<TopPlayItem>
 
   @Query(
     """
@@ -120,12 +126,18 @@ interface PlayEventDao {
       AND artistSnapshot IS NOT NULL
       AND TRIM(artistSnapshot) != ''
       AND LOWER(TRIM(artistSnapshot)) NOT IN ('<unknown>', 'unknown', 'unknown artist', '<unknown artist>')
+      AND (listenRatio >= :minRatio OR listenedMs >= :minListenedMs)
     GROUP BY artistSnapshot
-    ORDER BY plays DESC, listenedMs DESC
+    ORDER BY listenedMs DESC, plays DESC
     LIMIT :limit
     """
   )
-  suspend fun topArtists(year: Int, limit: Int): List<TopArtistItem>
+  suspend fun topArtists(
+    year: Int,
+    limit: Int,
+    minRatio: Double,
+    minListenedMs: Long
+  ): List<TopArtistItem>
 
   @Query(
     """
@@ -135,12 +147,18 @@ interface PlayEventDao {
       COUNT(DISTINCT canonicalId) AS songs
     FROM play_events
     WHERE eventType = 'playback' AND year = :year
+      AND (listenRatio >= :minRatio OR listenedMs >= :minListenedMs)
     GROUP BY albumSnapshot
-    ORDER BY plays DESC, listenedMs DESC
+    ORDER BY listenedMs DESC, plays DESC
     LIMIT :limit
     """
   )
-  suspend fun topAlbums(year: Int, limit: Int): List<TopAlbumItem>
+  suspend fun topAlbums(
+    year: Int,
+    limit: Int,
+    minRatio: Double,
+    minListenedMs: Long
+  ): List<TopAlbumItem>
 
   @Query(
     """
@@ -267,12 +285,18 @@ interface PlayEventDao {
       COUNT(*) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year AND e1.hour BETWEEN 0 AND 5
+      AND (e1.listenRatio >= :minRatio OR e1.listenedMs >= :minListenedMs)
     GROUP BY canonicalId
-    ORDER BY plays DESC, listenedMs DESC
+    ORDER BY listenedMs DESC, plays DESC
     LIMIT :limit
     """
   )
-  suspend fun lateNightTopSongs(year: Int, limit: Int): List<TopPlayItem>
+  suspend fun lateNightTopSongs(
+    year: Int,
+    limit: Int,
+    minRatio: Double,
+    minListenedMs: Long
+  ): List<TopPlayItem>
 
   @Query("SELECT COUNT(*) FROM play_events")
   suspend fun countAll(): Int

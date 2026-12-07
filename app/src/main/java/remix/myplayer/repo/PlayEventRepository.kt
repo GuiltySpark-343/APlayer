@@ -2,6 +2,7 @@ package remix.myplayer.repo
 
 import remix.myplayer.data.db.room.dao.GenreQuarterCount
 import remix.myplayer.data.db.room.dao.PlayEventDao
+import remix.myplayer.data.db.room.dao.PlayEventMetrics
 import remix.myplayer.data.db.room.entity.PlayEvent
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.data.model.report.SongMoment
@@ -79,9 +80,15 @@ class PlayEventRepoImpl @Inject constructor(
       skippedPlays = playEventDao.countSkipped(year),
       firstPlay = playEventDao.firstEvent(year)?.toMoment(),
       lastPlay = playEventDao.lastEvent(year)?.toMoment(),
-      topSongs = playEventDao.topSongs(year, TOP_LIMIT),
-      topArtists = playEventDao.topArtists(year, TOP_LIMIT),
-      topAlbums = playEventDao.topAlbums(year, TOP_LIMIT),
+      topSongs = playEventDao.topSongs(
+        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
+      ),
+      topArtists = playEventDao.topArtists(
+        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
+      ),
+      topAlbums = playEventDao.topAlbums(
+        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
+      ),
       monthDistribution = playEventDao.monthDistribution(year),
       hourDistribution = playEventDao.hourDistribution(year),
       sourceBreakdown = playEventDao.sourceBreakdown(year),
@@ -89,7 +96,9 @@ class PlayEventRepoImpl @Inject constructor(
       dailyDistribution = playEventDao.dailyDistribution(year),
       loopTop = playEventDao.loopRanking(year, TOP_LIMIT),
       genreBreakdown = playEventDao.genreBreakdown(year, TOP_LIMIT),
-      lateNightTopSongs = playEventDao.lateNightTopSongs(year, TOP_LIMIT),
+      lateNightTopSongs = playEventDao.lateNightTopSongs(
+        year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
+      ),
       skipTop = playEventDao.skipRanking(year, TOP_LIMIT),
       genreByQuarter = playEventDao.genreByQuarter(year)
     )

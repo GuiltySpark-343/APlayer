@@ -59,7 +59,7 @@ fun ReportStoryScreen() {
     LocalReportTokens provides tokens,
     LocalReduceMotion provides reduceMotion
   ) {
-    StoryPager(pageCount = pages.size) { page ->
+    StoryPager(pageCount = pages.size, initialPage = pages.lastIndex) { page ->
       renderStoryPage(
         page,
         report,

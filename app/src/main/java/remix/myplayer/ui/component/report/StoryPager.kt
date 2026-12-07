@@ -26,12 +26,19 @@ import remix.myplayer.ui.theme.report.LocalReportTokens
  * 报告主线：横向分页 + 底部进度点。
  *
  * 背景渐变在这里统一定义，各页不要重复绘制。
+ *
+ * [initialPage] 用于「一进来就停在某页」：年度报告默认停在最后一页（汇总/海报页），
+ * 用户不必先划 12 次才能看到结果，想看过程再往回翻。
  */
 @Composable
 fun StoryPager(
   pageCount: Int,
   modifier: Modifier = Modifier,
-  state: PagerState = rememberPagerState(pageCount = { pageCount }),
+  initialPage: Int = 0,
+  state: PagerState = rememberPagerState(
+    initialPage = initialPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+    pageCount = { pageCount }
+  ),
   content: @Composable (Int) -> Unit
 ) {
   val tokens = LocalReportTokens.current

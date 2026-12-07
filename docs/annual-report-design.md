@@ -77,6 +77,24 @@ ReportScreen（页面）
 
 > 若接口较多，建议在 `AnnualReport` 上按 Section 分组扩展（如 `timeSection` / `funSection`），保持“一次聚合、一次返回”。
 
+### 5.1 榜单口径（2026-10-28 修订，取代原「按次数排序」）
+
+原实现三条榜单查询都是 `ORDER BY plays DESC, listenedMs DESC`，且 `COUNT(*)` 把所有播放事件都算一次，
+于是**「总共只听 33 分钟、却被放了 20 次」的歌能排到第一**（真机数据里出现过）。现改为：
+
+| 规则 | 取值 | 说明 |
+| --- | --- | --- |
+| 有效播放门槛 | `listenRatio ≥ 0.6` **或** `listenedMs ≥ 120000` | 前者排除「点了就切」；后者兜底时长未知（`durationMs=0` → ratio=0）的文件 |
+| 排序主键 | `SUM(listenedMs) DESC` | 累计收听时长，即用户要的"播放时间比例累计" |
+| 次序键 | `plays DESC` | 时长相同再比有效次数 |
+| 统计口径 | 榜单内的 `plays` 只数**有效播放** | 与「总播放次数」不是同一个数，不要混用 |
+
+常量集中在 `data/db/room/dao/PlayEventMetrics.kt`（`MIN_VALID_LISTEN_RATIO` / `MIN_VALID_LISTENED_MS`），
+**不要在各条 SQL 里写裸字面量**；`COMPLETE_LISTEN_RATIO` 需与 `PlayEventRecorder.COMPLETE_THRESHOLD` 保持一致。
+
+本地 SQLite 用源码里的 SQL 原文验证：旧口径第一名是「33 分钟 / 20 次」，新口径下该歌不进榜、
+第一名变为「48 分钟 / 13 次」，且时长严格降序。
+
 ## 6. 呈现规范
 
 - **单位**：时长统一“小时/分钟”（`x.x 小时`、`xx 分钟`），比率用百分比；次数用整数。
