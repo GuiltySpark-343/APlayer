@@ -3,6 +3,7 @@ package remix.myplayer.service.playback
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import remix.myplayer.data.db.room.dao.PlayEventMetrics
 import remix.myplayer.data.db.room.entity.PlayEvent
 import remix.myplayer.data.model.audio.PlayEventEndReason
 import remix.myplayer.data.model.audio.PlayEventSource
@@ -164,8 +165,13 @@ class PlayEventRecorder(
     } else {
       0.0
     }
+    // NATURAL_END 有三个来源：真正播完、自动切下一首、以及"用户把进度拖回开头"。
+    // 前两者 ratio 本来就 ≈1，所以自然结束必须再加一道 ratio 下限，
+    // 否则手动拖回开头（ratio 可能只有 0.3）会被误判成完整播放。
+    val naturalEnd = endReason == PlayEventEndReason.NATURAL_END
     val completed = durationMs > 0 &&
-        (ratio >= COMPLETE_THRESHOLD || endReason == PlayEventEndReason.NATURAL_END)
+        (ratio >= PlayEventMetrics.COMPLETE_LISTEN_RATIO ||
+            (naturalEnd && ratio >= NATURAL_END_MIN_RATIO))
     val isEffective = if (durationMs > 0) {
       ratio >= EFFECTIVE_THRESHOLD
     } else {
@@ -279,9 +285,13 @@ class PlayEventRecorder(
   companion object {
     private const val MAX_SEEK_GAP = 2500L
     private const val LOOP_RESET_THRESHOLD = 1000L
+
+    /** 事件"是否落库"的阈值：听到 10% 就算一条事件，早跳过另有豁免。不是榜单口径。 */
     private const val EFFECTIVE_THRESHOLD = 0.1
     private const val SKIP_RATIO_THRESHOLD = 0.05
-    private const val COMPLETE_THRESHOLD = 0.9
+
+    /** 自然结束时认定"完整"的听完率下限（见 finishSession 注释）。 */
+    private const val NATURAL_END_MIN_RATIO = 0.8
     private const val MIN_LISTEN_MS_UNKNOWN_DURATION = 1000L
     private const val SESSION_GAP_MS = 30L * 60L * 1000L
   }

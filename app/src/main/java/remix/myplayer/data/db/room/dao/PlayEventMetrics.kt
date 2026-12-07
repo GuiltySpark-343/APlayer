@@ -21,6 +21,10 @@ object PlayEventMetrics {
    */
   const val MIN_VALID_LISTENED_MS = 120_000L
 
-  /** 完整播放阈值，必须与 PlayEventRecorder.COMPLETE_THRESHOLD 保持一致。 */
+  /**
+   * 完整播放阈值：听完率 ≥ 90%。
+   * 由 [remix.myplayer.service.playback.PlayEventRecorder] 直接引用，不要另立一份常量；
+   * 注意录制器另有 NATURAL_END_MIN_RATIO（自然结束的下限），那是"事件是否算完整"的另一道判断。
+   */
   const val COMPLETE_LISTEN_RATIO = 0.9
 }

@@ -95,6 +95,26 @@ ReportScreen（页面）
 本地 SQLite 用源码里的 SQL 原文验证：旧口径第一名是「33 分钟 / 20 次」，新口径下该歌不进榜、
 第一名变为「48 分钟 / 13 次」，且时长严格降序。
 
+#### 5.1.1 完播判定（同批修订）
+
+`NATURAL_END` 有三个来源：真正播完、自动切下一首、**用户把进度拖回开头**
+（`onPositionChange` 的循环重置分支）。原式 `completed = ratio ≥ 0.9 || NATURAL_END`
+会把第三种（ratio 可能只有 0.3）也算成完整播放，虚高完播率。
+
+现规则：
+
+```
+completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && ratio ≥ 0.8))
+```
+
+- `PlayEventMetrics.COMPLETE_LISTEN_RATIO = 0.9`（录制器直接引用，不再另立常量）
+- `PlayEventRecorder.NATURAL_END_MIN_RATIO = 0.8`
+- 真值表 9 个场景全部符合预期：真播完/自动切歌（听满）仍为 `True`，
+  拖回开头与「自然结束但只听了 3 成」变为 `False`，5 秒跳过与时长未知仍为 `False`。
+
+> 注意别把三个阈值混为一谈：`EFFECTIVE_THRESHOLD = 0.1` 决定**事件是否落库**，
+> `MIN_VALID_LISTEN_RATIO = 0.6` 决定**是否进榜单**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**。
+
 ## 6. 呈现规范
 
 - **单位**：时长统一“小时/分钟”（`x.x 小时`、`xx 分钟`），比率用百分比；次数用整数。
