@@ -22,3 +22,5 @@
 /session-recovery/
 /.probe*.py
 /.poster_*.py
+
+/docs/screenshots/
