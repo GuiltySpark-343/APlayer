@@ -198,3 +198,40 @@
 | `PlayEventRecorder.EFFECTIVE_THRESHOLD` | 0.1 | **事件是否落库** |
 | `PlayEventMetrics.MIN_VALID_LISTEN_RATIO` | 0.6 | **是否进榜单** |
 | `PlayEventMetrics.COMPLETE_LISTEN_RATIO` | 0.9 | **是否算完整**（自然结束另有 0.8 下限） |
+## 2026-10-28 夜间收尾：明天（装机后）需要做的验证
+
+代码与 APK 已就绪，提交 `91b618b8`（分支 `dev/play-event`）。手机已拔出，以下三项**未做真机复核**：
+
+1. **排行榜不含阈值**：TOP 歌曲/歌手/专辑应仍按「遍数」(`Σ playScore`) 降序，
+   但「次数」会变大（回到 `COUNT(*)`，包含短跳过）。重点看：次数乱序、遍数严格降序。
+2. **阈值收敛后的指标**：有效播放/跳过分界变成 0.25，
+   预期「跳过次数」明显变多、`重复度 = 有效播放(≥25%) / 歌曲数` 随之变化。
+3. **完整播放/完整率**：0.9 + 自然结束 0.8 保留，应与迁移后的 3628 / 70% 一致。
+
+### 装机命令
+
+```powershell
+adb install -r "S:\Workplace\APlayer\app\build\outputs\apk\normal\debug\APlayer-v2.1.1.0-normal-debug.apk"
+```
+
+vivo 会弹「继续安装」，需手点（自动化时坐标约为 540,2246）。
+
+### 导出「新增的 66 首」清单（用户问过）
+
+```powershell
+# 2026 年内 DATE_ADDED 的全部音频（即「新增歌曲」的来源）
+$s=1704038400; $e=1735689600   # 2026-01-01 / 2027-01-01 (UTC 秒)
+adb shell content query --uri content://media/external/audio/media `
+  --projection _display_name:date_added --where "date_added>=$s AND date_added<$e"
+```
+
+若想直接按名字排序：`--sort "date_added DESC"`。
+
+### 最终口径一览
+
+| 概念 | 值 | 作用 |
+| --- | --- | --- |
+| `PLAY_THRESHOLD` | 0.25 | ≥25% 有效播放；<25% 手动切歌 = 跳过 |
+| `COMPLETE_LISTEN_RATIO` | 0.9 | 完整播放 |
+| `NATURAL_END_MIN_RATIO` | 0.8 | 自然结束的额外下限 |
+| 排行榜 | 无阈值 | `ORDER BY SUM(playScore) DESC`，次数 `COUNT(*)` |
