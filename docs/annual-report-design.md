@@ -129,8 +129,27 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
 - 真值表 9 个场景全部符合预期：真播完/自动切歌（听满）仍为 `True`，
   拖回开头与「自然结束但只听了 3 成」变为 `False`，5 秒跳过与时长未知仍为 `False`。
 
+#### 5.1.2 「新增歌曲」与「首次收听」是两个指标（2026-10-28 修订）
+
+冷启动问题：此前库里已有整库老歌，而记录从某个月才开始，于是
+`countFirstListenedSongs` 把「统计期内第一次看到你播它」当成「新歌」——
+实测一年报告出现 **494 / 494 首、探索度 100%** 的假象。
+
+| 指标 | 定义 | 数据来源 |
+| --- | --- | --- |
+| **新增歌曲** `addedSongs` | 文件真正被加进曲库的时间落在当年 | MediaStore `DATE_ADDED`（`PlayEventRepoImpl.countLibraryAdded`） |
+| **首次收听** `firstListenedSongs` | 统计起点**+ 宽限期之后**首次被播放的歌 | `play_events` 的 `MIN(startedAt)`，下界取 `max(年初, 起点+7天)` |
+| **探索度** | `首次收听 / 歌曲数` | 覆盖不完整时只是**下限** |
+
+- 宽限期常量：`PlayEventMetrics.FIRST_LISTEN_GRACE_MS = 7 天`
+  （起点后 7 天内首次出现的歌无法判定新旧，一律不计）
+- `AnnualReport` 新增 `trackingStartAt` / `coverageComplete`；
+  覆盖不完整时附录页显示「统计自 YYYY 年 M 月起；此前的收听未记录，首次收听只能算下限」。
+- 实测（2026 年、起点 2026-09）：首次收听 **494 → 300**；新增歌曲 **66**（今年确实往库里加了 66 首）；
+  海报文案「其中 N 首是第一次遇见」随之为 300。
+
 > 注意别把三个阈值混为一谈：`EFFECTIVE_THRESHOLD = 0.1` 决定**事件是否落库**，
-> `MIN_VALID_LISTEN_RATIO = 0.6` 决定**是否进榜单**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**。
+> `MIN_VALID_LISTEN_RATIO = 0.6` 决定**是否计入次数**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**。
 
 ## 6. 呈现规范
 

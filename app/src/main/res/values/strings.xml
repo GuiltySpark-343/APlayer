@@ -683,6 +683,8 @@
   <string name="chart_quarter">Q%1$d</string>
   <string name="story_repeat_avg">That works out to %1$s plays per song</string>
   <string name="stat_rounds_unit">%1$s×</string>
+  <string name="stat_added_songs">Songs added</string>
+  <string name="stat_coverage_note">Tracking started %1$s; earlier listening is not recorded, so "first listened" is a lower bound</string>
 
   <!-- Song tag system T0 -->
   <string name="song_tags">Song Tags</string>

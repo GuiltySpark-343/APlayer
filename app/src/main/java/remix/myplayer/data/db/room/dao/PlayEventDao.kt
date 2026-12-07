@@ -65,11 +65,15 @@ interface PlayEventDao {
       FROM play_events
       WHERE eventType = 'playback'
       GROUP BY canonicalId
-      HAVING firstAt >= :startMs AND firstAt < :endMs
+      HAVING firstAt >= :minFirstAt AND firstAt < :endMs
     )
     """
   )
-  suspend fun countFirstListenedSongs(startMs: Long, endMs: Long): Int
+  suspend fun countFirstListenedSongs(minFirstAt: Long, endMs: Long): Int
+
+  /** 统计起点（最早一条播放事件的时间），用于判断某年是否被完整覆盖。 */
+  @Query("SELECT MIN(startedAt) FROM play_events WHERE eventType = 'playback'")
+  suspend fun earliestPlaybackAt(): Long?
 
   // 跳过次数：手动切歌（下一首/上一首）且发生在曲目前 5% 以内
   // 0.05 必须与 PlayEventRecorder.SKIP_RATIO_THRESHOLD 一致

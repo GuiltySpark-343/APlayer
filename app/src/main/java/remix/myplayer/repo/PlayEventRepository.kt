@@ -1,5 +1,10 @@
 package remix.myplayer.repo
 
+import android.content.Context
+import android.provider.MediaStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import remix.myplayer.data.db.room.dao.GenreQuarterCount
 import remix.myplayer.data.db.room.dao.PlayEventDao
 import remix.myplayer.data.db.room.dao.PlayEventMetrics
@@ -38,6 +43,7 @@ interface PlayEventRepository {
 @Singleton
 class PlayEventRepoImpl @Inject constructor(
   private val playEventDao: PlayEventDao,
+  @param:ApplicationContext private val context: Context,
 ) : PlayEventRepository {
 
   override suspend fun record(event: PlayEvent) {
@@ -66,6 +72,13 @@ class PlayEventRepoImpl @Inject constructor(
 
   override suspend fun annualReport(year: Int): AnnualReport {
     val (yearStart, yearEnd) = localYearRange(year)
+    // 统计起点之前的收听没有被记录，因此"首次收听"要从「起点 + 宽限期」之后才开始算，
+    // 否则第一年会把整个曲库都算成新歌。见 PlayEventMetrics.FIRST_LISTEN_GRACE_MS。
+    val trackingStartAt = playEventDao.earliestPlaybackAt()
+    val firstListenFrom = maxOf(
+      yearStart,
+      (trackingStartAt ?: yearStart) + PlayEventMetrics.FIRST_LISTEN_GRACE_MS
+    )
     return AnnualReport(
       year = year,
       plays = playEventDao.countByYear(year),
@@ -76,7 +89,10 @@ class PlayEventRepoImpl @Inject constructor(
       distinctSongs = playEventDao.countDistinctSongs(year),
       distinctArtists = playEventDao.countDistinctArtists(year),
       distinctAlbums = playEventDao.countDistinctAlbums(year),
-      firstListenedSongs = playEventDao.countFirstListenedSongs(yearStart, yearEnd),
+      firstListenedSongs = playEventDao.countFirstListenedSongs(firstListenFrom, yearEnd),
+      addedSongs = countLibraryAdded(yearStart, yearEnd),
+      trackingStartAt = trackingStartAt,
+      coverageComplete = trackingStartAt == null || trackingStartAt <= yearStart,
       skippedPlays = playEventDao.countSkipped(year),
       firstPlay = playEventDao.firstEvent(year)?.toMoment(),
       lastPlay = playEventDao.lastEvent(year)?.toMoment(),
@@ -110,6 +126,28 @@ class PlayEventRepoImpl @Inject constructor(
   override suspend fun clear() {
     playEventDao.clear()
   }
+
+  /**
+   * 当年**真正新增进曲库**的歌曲数：MediaStore 的 `DATE_ADDED` 落在该年区间内。
+   *
+   * 这和「首次收听」是两件事：
+   * - 「首次收听」= 我们第一次看到你播它（受统计起点影响，老库会虚高）；
+   * - 「新增歌曲」= 文件真正被加进曲库的时间（先装库后记账时才是 0，符合直觉）。
+   */
+  private suspend fun countLibraryAdded(startMs: Long, endMs: Long): Int =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val selection = "${MediaStore.Audio.Media.DATE_ADDED} >= ? AND " +
+          "${MediaStore.Audio.Media.DATE_ADDED} < ?"
+        context.contentResolver.query(
+          MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+          arrayOf("_id"),
+          selection,
+          arrayOf((startMs / 1000).toString(), (endMs / 1000).toString()),
+          null
+        )?.use { it.count } ?: 0
+      }.getOrDefault(0)
+    }
 
   private fun PlayEvent.toMoment(): SongMoment = SongMoment(
     title = titleSnapshot,

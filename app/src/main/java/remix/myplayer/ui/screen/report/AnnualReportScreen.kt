@@ -248,6 +248,23 @@ private fun MetricCard(report: AnnualReport) {
       MetricItem(stringResource(R.string.stat_artists), report.distinctArtists.toString())
       MetricItem(stringResource(R.string.stat_albums), report.distinctAlbums.toString())
     }
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+      horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+      MetricItem(stringResource(R.string.stat_added_songs), report.addedSongs.toString())
+    }
+    // 统计起点晚于年初时，"首次收听/探索度"只能算下限，必须说明，否则会被当成真的
+    if (!report.coverageComplete) {
+      val from = report.trackingStartAt?.let { formatMonth(it) }
+      if (from != null) {
+        TextSecondary(
+          text = stringResource(R.string.stat_coverage_note, from),
+          fontSize = LocalReportTokens.current.captionSize,
+          modifier = Modifier.padding(top = 10.dp)
+        )
+      }
+    }
   }
 }
 
@@ -713,6 +730,12 @@ private fun formatTime(context: Context, ms: Long): String {
 }
 
 private fun formatPercent(value: Double): String = "%.0f%%".format(value * 100)
+
+/** 只取「年月」用于"统计自 X"这类说明文字。 */
+private fun formatMonth(ms: Long): String {
+  val cal = Calendar.getInstance().apply { timeInMillis = ms }
+  return "%d 年 %d 月".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+}
 
 private fun longestStreak(year: Int, days: List<DayCount>): Int {
   if (days.isEmpty()) return 0

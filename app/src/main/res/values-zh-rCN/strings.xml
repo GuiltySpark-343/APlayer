@@ -665,6 +665,8 @@
   <string name="chart_quarter">第%1$d季度</string>
   <string name="story_repeat_avg">平均每首歌听了 %1$s 次</string>
   <string name="stat_rounds_unit">%1$s 遍</string>
+  <string name="stat_added_songs">新增歌曲</string>
+  <string name="stat_coverage_note">统计自 %1$s起；此前的收听未记录，首次收听只能算下限</string>
 
   <!-- 歌曲标签系统 T0 -->
   <string name="song_tags">歌曲标签</string>

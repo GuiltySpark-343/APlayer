@@ -27,6 +27,12 @@ data class AnnualReport(
   val distinctArtists: Int,
   val distinctAlbums: Int,
   val firstListenedSongs: Int,
+  /** 当年**真正新增到曲库**的歌曲数（MediaStore DATE_ADDED 落在当年），与"首次收听"不是一回事。 */
+  val addedSongs: Int = 0,
+  /** 统计起点：最早一条播放事件的时间；null 表示库里还没有事件。 */
+  val trackingStartAt: Long? = null,
+  /** 该年是否被完整覆盖（统计起点不晚于当年 1 月 1 日）。false 时"首听/探索度"只能算下限。 */
+  val coverageComplete: Boolean = true,
   val skippedPlays: Int,
   val firstPlay: SongMoment?,
   val lastPlay: SongMoment?,
