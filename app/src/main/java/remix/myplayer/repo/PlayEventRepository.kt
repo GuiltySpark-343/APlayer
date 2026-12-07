@@ -82,6 +82,9 @@ class PlayEventRepoImpl @Inject constructor(
     return AnnualReport(
       year = year,
       plays = playEventDao.countByYear(year),
+      validPlays = playEventDao.countValidPlays(
+        year, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
+      ),
       listenScore = playEventDao.sumPlayScore(year),
       completedPlays = playEventDao.countCompleted(year),
       listenMs = playEventDao.sumListenMs(year),
@@ -93,7 +96,7 @@ class PlayEventRepoImpl @Inject constructor(
       addedSongs = countLibraryAdded(yearStart, yearEnd),
       trackingStartAt = trackingStartAt,
       coverageComplete = trackingStartAt == null || trackingStartAt <= yearStart,
-      skippedPlays = playEventDao.countSkipped(year),
+      skippedPlays = playEventDao.countSkipped(year, PlayEventMetrics.SKIP_RATIO_THRESHOLD),
       firstPlay = playEventDao.firstEvent(year)?.toMoment(),
       lastPlay = playEventDao.lastEvent(year)?.toMoment(),
       topSongs = playEventDao.topSongs(
@@ -115,7 +118,7 @@ class PlayEventRepoImpl @Inject constructor(
       lateNightTopSongs = playEventDao.lateNightTopSongs(
         year, TOP_LIMIT, PlayEventMetrics.MIN_VALID_LISTEN_RATIO, PlayEventMetrics.MIN_VALID_LISTENED_MS
       ),
-      skipTop = playEventDao.skipRanking(year, TOP_LIMIT),
+      skipTop = playEventDao.skipRanking(year, TOP_LIMIT, PlayEventMetrics.SKIP_RATIO_THRESHOLD),
       genreByQuarter = playEventDao.genreByQuarter(year)
     )
   }

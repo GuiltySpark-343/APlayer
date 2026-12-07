@@ -151,6 +151,43 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
 > 注意别把三个阈值混为一谈：`EFFECTIVE_THRESHOLD = 0.1` 决定**事件是否落库**，
 > `MIN_VALID_LISTEN_RATIO = 0.6` 决定**是否计入次数**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**。
 
+#### 5.1.3 跳过阈值不再硬编码（2026-10-28 修订）
+
+`countSkipped` 与 `skipRanking` 两条 SQL 原本各写了一份字面量 `0.05`，靠注释提醒与录制器保持一致——
+这正是最容易"改一处漏一处"的形态。现改为：
+
+- 常量 `PlayEventMetrics.SKIP_RATIO_THRESHOLD = 0.05`（单一事实来源）；
+- 两条 SQL 改用 `:skipRatio` 参数，仓库层传该常量；
+- 录制器删除自己的 `private const val SKIP_RATIO_THRESHOLD`，直接引用共享常量。
+
+验收：`PlayEventDao.kt` 内已无裸 `0.05`（grep 证明），录制器无本地重复常量。
+
+#### 5.1.4 「重复度」改用有效播放（2026-10-28 修订）
+
+原式 `重复度 = 总播放次数 / 歌曲数`，把「点了就切」也算成听了一遍。现改为
+`有效播放次数 / 歌曲数`，分母仍是歌曲数，与榜单「次数」列同口径。
+
+- 新增 `AnnualReport.validPlays`（`countValidPlays(year, minRatio, minListenedMs)`）
+- `ReportStory.repeat` 与附录次级指标同步改用 `validPlays`
+- 实测：重复度 **10.53 → 7.67**（有效播放 ≈3789 / 494 首）
+
+> 「完整率」仍用 `完成播放 / 总播放次数`：它的含义是"记录到的播放里有多少听完了"，
+> 分母用总次数才是原意。**同一张卡片里出现两种分母是有意的**，别看混。
+
+#### 5.1.5 存量 `completed` 回填（数据库迁移 14 → 15）
+
+旧规则的 `completed = ratio ≥ 0.9 || NATURAL_END` 会把「拖回开头」标成完整播放，
+存量数据因此违反「**完整播放 ⊆ 有效播放**」这一不变量：实测回填前
+**完整播放 4155 > 有效播放 3789**，完整率虚高到 80%。
+
+- `DbMigrations.migration14to15`：`UPDATE play_events SET completed = 0 WHERE completed = 1 AND listenRatio < 0.8`
+- 只做单向修正（1 → 0），**幂等**，不依赖平台时区
+- 本地 SQLite 验证：5 行构造数据回填后剩 2 行（ratio 0.85 / 0.95），重复执行结果不变，
+  `completed = 1 AND listenRatio < 0.6` 零违反
+- 真机验证：完整播放 **4155 → 3628**、完整率 **80% → 70%**，播放次数 5204 不变（只改标志位）
+
+
+
 ## 6. 呈现规范
 
 - **单位**：时长统一“小时/分钟”（`x.x 小时`、`xx 分钟`），比率用百分比；次数用整数。

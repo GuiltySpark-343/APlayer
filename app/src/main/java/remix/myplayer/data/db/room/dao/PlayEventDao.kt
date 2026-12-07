@@ -75,17 +75,26 @@ interface PlayEventDao {
   @Query("SELECT MIN(startedAt) FROM play_events WHERE eventType = 'playback'")
   suspend fun earliestPlaybackAt(): Long?
 
-  // 跳过次数：手动切歌（下一首/上一首）且发生在曲目前 5% 以内
-  // 0.05 必须与 PlayEventRecorder.SKIP_RATIO_THRESHOLD 一致
+  // 跳过次数：手动切歌（下一首/上一首）且发生在曲目前 [skipRatio] 以内
   @Query(
     """
     SELECT COUNT(*) FROM play_events
     WHERE eventType = 'playback' AND year = :year
       AND endReason IN ('SKIP_TO_NEXT', 'SKIP_TO_PREVIOUS')
-      AND listenRatio < 0.05
+      AND listenRatio < :skipRatio
     """
   )
-  suspend fun countSkipped(year: Int): Int
+  suspend fun countSkipped(year: Int, skipRatio: Double): Int
+
+  /** 「有效播放」总次数：供重复度等比率指标使用，口径与榜单的 plays 列一致。 */
+  @Query(
+    """
+    SELECT COUNT(*) FROM play_events
+    WHERE eventType = 'playback' AND year = :year
+      AND (listenRatio >= :minRatio OR listenedMs >= :minListenedMs)
+    """
+  )
+  suspend fun countValidPlays(year: Int, minRatio: Double, minListenedMs: Long): Int
 
   // 年度第一首 / 最后一首（按开始时间）
   @Query("SELECT * FROM play_events WHERE eventType = 'playback' AND year = :year ORDER BY startedAt ASC LIMIT 1")
@@ -252,13 +261,13 @@ interface PlayEventDao {
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year
       AND e1.endReason IN ('SKIP_TO_NEXT', 'SKIP_TO_PREVIOUS')
-      AND e1.listenRatio < 0.05
+      AND e1.listenRatio < :skipRatio
     GROUP BY canonicalId
     ORDER BY skips DESC, plays ASC
     LIMIT :limit
     """
   )
-  suspend fun skipRanking(year: Int, limit: Int): List<SkipItem>
+  suspend fun skipRanking(year: Int, limit: Int, skipRatio: Double): List<SkipItem>
 
   // P1：流派占比
   @Query(

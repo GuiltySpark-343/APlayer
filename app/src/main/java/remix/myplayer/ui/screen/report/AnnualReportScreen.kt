@@ -261,6 +261,7 @@ private fun MetricCard(report: AnnualReport) {
         TextSecondary(
           text = stringResource(R.string.stat_coverage_note, from),
           fontSize = LocalReportTokens.current.captionSize,
+          maxLine = 3,
           modifier = Modifier.padding(top = 10.dp)
         )
       }
@@ -272,7 +273,9 @@ private fun MetricCard(report: AnnualReport) {
 private fun ExtraMetricCard(report: AnnualReport) {
   val plays = report.plays
   val completeRate = if (plays > 0) report.completedPlays.toDouble() / plays else 0.0
-  val repeat = if (report.distinctSongs > 0) plays.toDouble() / report.distinctSongs else 0.0
+  // 重复度与探索度都用"有效播放/首听"比"歌曲数"，与榜单口径一致（不再用总播放次数）
+  val effectivePlays = if (report.validPlays > 0) report.validPlays else plays
+  val repeat = if (report.distinctSongs > 0) effectivePlays.toDouble() / report.distinctSongs else 0.0
   val explore =
     if (report.distinctSongs > 0) report.firstListenedSongs.toDouble() / report.distinctSongs else 0.0
 

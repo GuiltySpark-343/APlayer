@@ -40,8 +40,10 @@ object ReportStory {
     val latePlays = report.hourDistribution.filter { it.hour in 0..5 }.sumOf { it.plays }
     val lateRatio = if (plays > 0) latePlays.toDouble() / plays else 0.0
 
+    // 重复度用**有效播放**次数算，与榜单同口径；用总次数会把"点了就切"也算成听了一遍
+    val effectivePlays = if (report.validPlays > 0) report.validPlays else plays
     val repeat = if (report.distinctSongs > 0) {
-      plays.toDouble() / report.distinctSongs
+      effectivePlays.toDouble() / report.distinctSongs
     } else {
       0.0
     }

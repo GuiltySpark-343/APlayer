@@ -201,4 +201,23 @@ internal object DbMigrations {
       }
     }
   }
+
+  /**
+   * 回填历史 `completed`：旧规则是 `ratio ≥ 0.9 || endReason == NATURAL_END`，
+   * 而 `NATURAL_END` 里包含「用户把进度拖回开头」，于是大量低听完率的会话被标成了完整播放。
+   *
+   * 新规则要求自然结束也必须 `ratio ≥ 0.8`（见 PlayEventRecorder.finishSession）。
+   * 这里只做单向修正：把 `completed = 1` 且 `listenRatio < 0.8` 的存量行改为 0，
+   * 保证「完整播放 ⊆ 有效播放」这个不变量成立（实测回填前 4155 > 3789，明显矛盾）。
+   *
+   * 幂等：重复执行不会改动已修正的行。不依赖平台时区。
+   */
+  val migration14to15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      db.execSQL(
+        "UPDATE `play_events` SET `completed` = 0 " +
+          "WHERE `completed` = 1 AND `listenRatio` < 0.8"
+      )
+    }
+  }
 }

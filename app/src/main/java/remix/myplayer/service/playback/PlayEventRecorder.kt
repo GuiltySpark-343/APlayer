@@ -181,7 +181,7 @@ class PlayEventRecorder(
     // 若按通用规则丢弃，跳过统计永远是 0，所以单独放行。
     val isManualSkip = endReason == PlayEventEndReason.SKIP_TO_NEXT ||
         endReason == PlayEventEndReason.SKIP_TO_PREVIOUS
-    val isEarlySkip = isManualSkip && durationMs > 0 && ratio < SKIP_RATIO_THRESHOLD
+    val isEarlySkip = isManualSkip && durationMs > 0 && ratio < PlayEventMetrics.SKIP_RATIO_THRESHOLD
 
     lastEventEndedAt = endedAt
     if ((!isEffective && !isEarlySkip) || !s.song.valid()) return
@@ -288,7 +288,6 @@ class PlayEventRecorder(
 
     /** 事件"是否落库"的阈值：听到 10% 就算一条事件，早跳过另有豁免。不是榜单口径。 */
     private const val EFFECTIVE_THRESHOLD = 0.1
-    private const val SKIP_RATIO_THRESHOLD = 0.05
 
     /** 自然结束时认定"完整"的听完率下限（见 finishSession 注释）。 */
     private const val NATURAL_END_MIN_RATIO = 0.8
