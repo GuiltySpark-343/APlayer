@@ -341,11 +341,7 @@ private fun MomentsCard(report: AnnualReport) {
  */
 @Composable
 private fun artistText(artist: String): String =
-  if (artist.startsWith("<unknown", ignoreCase = true)) {
-    stringResource(R.string.unknown_artist)
-  } else {
-    artist
-  }
+  if (isUnknownArtist(artist)) stringResource(R.string.unknown_artist) else artist
 
 @Composable
 private fun MomentRow(label: String, moment: SongMoment) {

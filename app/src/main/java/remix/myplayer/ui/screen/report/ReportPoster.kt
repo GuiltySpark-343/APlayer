@@ -107,7 +107,9 @@ object ReportPoster {
       context,
       canvas,
       context.getString(R.string.poster_top_songs),
-      report.topSongs.take(LIST_ROWS).map { it.title to it.artist },
+      report.topSongs.take(LIST_ROWS).map {
+        it.title to if (isUnknownArtist(it.artist)) context.getString(R.string.unknown_artist) else it.artist
+      },
       SONGS_TOP,
       tokens
     )
