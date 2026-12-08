@@ -16,6 +16,7 @@ data class CommonSettings(
   val uiFontScale: Float,
   val shake: Boolean,
   val showDisplayName: Boolean,
+  val filterNonMusic: Boolean,
 )
 
 @Stable

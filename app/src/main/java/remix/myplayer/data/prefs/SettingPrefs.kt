@@ -124,6 +124,9 @@ class SettingPrefs @Inject constructor(
   var shake by PrefsDelegate(sp, PrefKeys.Setting.SHAKE, false)
   var showDisplayName by PrefsDelegate(sp, PrefKeys.Setting.SHOW_DISPLAYNAME, false)
 
+  /** 只显示音乐：过滤录音/语音备忘（MediaStore IS_MUSIC = 0）。默认开启。 */
+  var filterNonMusic by PrefsDelegate(sp, PrefKeys.Setting.FILTER_NON_MUSIC, true)
+
   var ignoreAudioFocus by PrefsDelegate(sp, PrefKeys.Setting.AUDIO_FOCUS, false)
   var decoderMode by PrefsDelegate(
     sp,

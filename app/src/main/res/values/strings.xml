@@ -435,6 +435,8 @@
   <string name="alread_restore_songs">Removed songs have been restored</string>
   <string name="speed_range_tip">The range is 0.5 to 2</string>
   <string name="show_displayname">Display filename</string>
+  <string name="filter_non_music">Music only</string>
+  <string name="filter_non_music_tip">Hide recordings, voice memos and call recordings</string>
   <string name="show_displayname_tip">Instead of showing title of the songs, show their file-names everywhere</string>
   <string name="force_sort">Force sort</string>
   <string name="force_sort_tip">Force sort songs, albums, artists and playlists by Pinyin\nMay make load time much longer</string>

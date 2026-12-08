@@ -14,7 +14,14 @@ abstract class AbstractRepository(private val settingPrefs: SettingPrefs) {
     get() {
       val deleteIds = settingPrefs.deleteIds
       val blacklist = settingPrefs.blacklist
-      val baseSelection = " _data != '' AND " + Audio.Media.SIZE + " > " + settingPrefs.scanSize
+      // MediaStore 的 audio 表也收录音/语音备忘（IS_MUSIC = 0）。实测一台设备 511 个音频里有
+      // 17 个是会议录音，全在 Recordings/Record/ 下。默认过滤掉，避免它们混进歌曲列表与统计。
+      val filterNonMusic = if (settingPrefs.filterNonMusic) {
+        " AND (${Audio.Media.IS_MUSIC} IS NULL OR ${Audio.Media.IS_MUSIC} != 0)"
+      } else {
+        ""
+      }
+      val baseSelection = " _data != '' AND " + Audio.Media.SIZE + " > " + settingPrefs.scanSize + filterNonMusic
       if (deleteIds.isEmpty() && blacklist.isEmpty()) {
         return baseSelection
       }

@@ -86,7 +86,8 @@ class SettingViewModel @Inject constructor(
       language = settingPrefs.language,
       uiFontScale = SettingPrefs.normalizeUiFontScale(settingPrefs.uiFontScale),
       shake = settingPrefs.shake,
-      showDisplayName = settingPrefs.showDisplayName
+      showDisplayName = settingPrefs.showDisplayName,
+      filterNonMusic = settingPrefs.filterNonMusic
     ),
     play = PlaySettings(
       ignoreAudioFocus = settingPrefs.ignoreAudioFocus,
@@ -212,6 +213,11 @@ class SettingViewModel @Inject constructor(
     } else {
       ShakeDetector.getInstance().stopListen()
     }
+  }
+
+  fun setFilterNonMusic(enabled: Boolean) {
+    settingPrefs.filterNonMusic = enabled
+    _settingsState.update { it.copy(common = it.common.copy(filterNonMusic = enabled)) }
   }
 
   fun setShowDisplayName(enabled: Boolean) {

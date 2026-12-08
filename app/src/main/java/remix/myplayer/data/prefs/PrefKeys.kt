@@ -86,6 +86,9 @@ object PrefKeys {
     /** 移除歌曲 */
     const val BLACKLIST_SONG = "black_list_song"
 
+    /** 曲库是否只显示音乐（过滤录音、语音备忘等 IS_MUSIC=0 的音频）。 */
+    const val FILTER_NON_MUSIC = "filter_non_music"
+
     /** 黑名单 */
     const val BLACKLIST = "blacklist"
 

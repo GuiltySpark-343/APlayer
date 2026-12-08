@@ -150,6 +150,11 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
   覆盖不完整时附录页显示「统计自 YYYY 年 M 月起；此前的收听未记录，首次收听只能算下限」。
 - 实测（2026 年、起点 2026-09）：首次收听 **494 → 300**；新增歌曲 **66 → 54**。
 - **务必过滤 `IS_MUSIC`**：MediaStore 的 audio 表把录音/语音备忘也算音频。
+  实测 511 个音频 = 494 音乐 + 17 录音，17 个全在 `Recordings/Record/`（含 `Call/`），都是 `.m4a`。
+  曲库侧新增了「只显示音乐」开关（默认开，`SettingPrefs.filterNonMusic`），
+  在 `AbstractRepository.baseSelection` 里追加 `IS_MUSIC != 0`。
+  注意：这台设备上曲库本来就只有 493 首（= `is_music != 0 AND _size > 1MB`），
+  说明录音并未进入曲库；真正被污染的是「新增歌曲」这个指标（66 → 54）。
   实测不过滤时 66 条里混进 12 条会议录音（最长 61 分钟），"新增歌曲"直接虚报 12 首。
   过滤后 54 首全部是音乐（Taylor Swift 专辑 40+ 首 + 游戏/动漫 OST 若干）。
   海报文案「其中 N 首是第一次遇见」随之为 300。
