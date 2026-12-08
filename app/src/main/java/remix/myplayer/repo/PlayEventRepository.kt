@@ -128,12 +128,16 @@ class PlayEventRepoImpl @Inject constructor(
    * 这和「首次收听」是两件事：
    * - 「首次收听」= 我们第一次看到你播它（受统计起点影响，老库会虚高）；
    * - 「新增歌曲」= 文件真正被加进曲库的时间（先装库后记账时才是 0，符合直觉）。
+   *
+   * **必须过滤 `IS_MUSIC`**：MediaStore 的 audio 表也收录音/语音备忘。
+   * 实测不过滤时 66 条里混进了 12 条会议录音（最长 61 分钟），"新增歌曲"会虚报。
    */
   private suspend fun countLibraryAdded(startMs: Long, endMs: Long): Int =
     withContext(Dispatchers.IO) {
       runCatching {
         val selection = "${MediaStore.Audio.Media.DATE_ADDED} >= ? AND " +
-          "${MediaStore.Audio.Media.DATE_ADDED} < ?"
+          "${MediaStore.Audio.Media.DATE_ADDED} < ? AND " +
+          "(${MediaStore.Audio.Media.IS_MUSIC} IS NULL OR ${MediaStore.Audio.Media.IS_MUSIC} != 0)"
         context.contentResolver.query(
           MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
           arrayOf("_id"),

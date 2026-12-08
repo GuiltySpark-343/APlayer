@@ -140,7 +140,7 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
 
 | 指标 | 定义 | 数据来源 |
 | --- | --- | --- |
-| **新增歌曲** `addedSongs` | 文件真正被加进曲库的时间落在当年 | MediaStore `DATE_ADDED`（`PlayEventRepoImpl.countLibraryAdded`） |
+| **新增歌曲** `addedSongs` | 文件真正被加进曲库的时间落在当年，**且必须是音乐**（`IS_MUSIC != 0`） | MediaStore `DATE_ADDED` + `IS_MUSIC`（`PlayEventRepoImpl.countLibraryAdded`） |
 | **首次收听** `firstListenedSongs` | 统计起点**+ 宽限期之后**首次被播放的歌 | `play_events` 的 `MIN(startedAt)`，下界取 `max(年初, 起点+7天)` |
 | **探索度** | `首次收听 / 歌曲数` | 覆盖不完整时只是**下限** |
 
@@ -148,7 +148,10 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
   （起点后 7 天内首次出现的歌无法判定新旧，一律不计）
 - `AnnualReport` 新增 `trackingStartAt` / `coverageComplete`；
   覆盖不完整时附录页显示「统计自 YYYY 年 M 月起；此前的收听未记录，首次收听只能算下限」。
-- 实测（2026 年、起点 2026-09）：首次收听 **494 → 300**；新增歌曲 **66**（今年确实往库里加了 66 首）；
+- 实测（2026 年、起点 2026-09）：首次收听 **494 → 300**；新增歌曲 **66 → 54**。
+- **务必过滤 `IS_MUSIC`**：MediaStore 的 audio 表把录音/语音备忘也算音频。
+  实测不过滤时 66 条里混进 12 条会议录音（最长 61 分钟），"新增歌曲"直接虚报 12 首。
+  过滤后 54 首全部是音乐（Taylor Swift 专辑 40+ 首 + 游戏/动漫 OST 若干）。
   海报文案「其中 N 首是第一次遇见」随之为 300。
 
 > 注意别把三个阈值混为一谈：`EFFECTIVE_THRESHOLD = 0.1` 决定**事件是否落库**，
