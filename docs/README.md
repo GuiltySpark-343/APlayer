@@ -2,9 +2,9 @@
 
 ## 曲库同步
 
-[局域网曲库同步设计](superpowers/specs/2026-12-22-local-music-sync-design.md) · 设计稿，尚未实现
+[Windows 曲库服务](../desktop/README.md) · [手机端接入协议](../desktop/PROTOCOL.md) · [局域网曲库同步设计](superpowers/specs/2026-12-22-local-music-sync-design.md)
 
-首次在手机上查看两端歌曲数量并确认，双向补齐两个音乐文件夹。之后由电脑管理主库，手机和电脑连上同一 Wi-Fi 时，在 APlayer 点一次「同步」下载新歌。
+电脑端已支持本机只读检查、局域网配对、清单下载和授权后首次接收。Android 端尚未接入。后续将在手机上先查看数量和差异，确认后双向补齐。之后由电脑管理主库，手机和电脑连上同一 Wi-Fi 时，在 APlayer 点一次「同步」下载新歌。
 
 ## 相关功能
 

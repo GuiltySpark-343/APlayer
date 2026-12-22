@@ -1,0 +1,317 @@
+<Window x:Class="APlayer.Sync.MainWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="APlayer · 曲库同步" Width="1136" Height="780" MinWidth="962" MinHeight="660"
+        WindowStartupLocation="CenterScreen" Background="#F3F5FA"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True" SnapsToDevicePixels="True" Foreground="#19233B"
+        Icon="{DynamicResource Logo}" Closing="OnClosing" Loaded="OnLoaded" PreviewKeyDown="OnKeyDown">
+    <Window.Resources>
+        <ResourceDictionary Source="/APlayer.Sync;component/Controls.xaml"/>
+    </Window.Resources>
+    <Grid Background="{Binding Background,RelativeSource={RelativeSource AncestorType=Window},FallbackValue=#F3F5FA}">
+        <Grid x:Name="Page">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="74"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition/>
+            </Grid.RowDefinitions>
+
+            <Border Background="White" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}">
+                <DockPanel Margin="26,0">
+                    <Button DockPanel.Dock="Right" x:Name="Power" Click="PowerClick" Style="{StaticResource Primary}"
+                            VerticalAlignment="Center" MinHeight="38" MinWidth="125" AutomationProperties.Name="启动或停止曲库服务">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="PowerIcon" Style="{StaticResource Symbol}" Text="&#xE768;" FontSize="14"/>
+                            <TextBlock x:Name="PowerText" Text="启动服务" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Orientation="Horizontal" Margin="0,0,20,0">
+                        <Ellipse x:Name="PowerLight" Fill="#98A1B2" Width="8" Height="8" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="PowerLabel" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Text="未启动"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Image Source="{StaticResource Logo}" Width="39" Height="39"/>
+                        <TextBlock FontSize="23" FontFamily="Segoe UI" FontWeight="Bold" Margin="12,0,0,3" VerticalAlignment="Center" Text="APlayer"/>
+                        <Border Width="1" Height="18" Background="#CCD2DF" Margin="18,0"/>
+                        <TextBlock Text="曲库同步" Style="{StaticResource Heading}" FontSize="18"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border x:Name="Alert" Grid.Row="1" Visibility="Collapsed" CornerRadius="8" Background="#FFEFDC" Margin="24,12,24,-4" Padding="15,6">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Click="DismissAlert" Style="{StaticResource Link}" Content="知道了"/>
+                    <TextBlock x:Name="AlertText" VerticalAlignment="Center" Foreground="#893C06" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+            </Border>
+            <Grid Grid.Row="2" Margin="24,20,24,22">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="322"/>
+                </Grid.ColumnDefinitions>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="16"/>
+                        <RowDefinition/>
+                    </Grid.RowDefinitions>
+
+                    <Border Style="{StaticResource Card}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="11"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Style="{StaticResource Heading}" FontSize="14" Text="音乐目录" Margin="0,0,18,0"/>
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="RootPath" AutomationProperties.Name="音乐文件夹" Padding="34,6,9,6" TextChanged="PathChanged"/>
+                                <Path Data="M 1,4 L 1,2 Q 1,1 2,1 H 7 L 9,4 H 16 Q 17,4 17,5 V 13 Q 17,14 16,14 H 2 Q 1,14 1,13 Z M 1,5 H 16"
+                                      Margin="11,0,0,0" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                      Stroke="{StaticResource Accent}" StrokeThickness="1.35" StrokeLineJoin="Round"/>
+                                <TextBlock x:Name="FolderPlaceholder" IsHitTestVisible="False" Style="{StaticResource Hint}"
+                                           Text="选择或粘贴音乐文件夹路径" Margin="35,0,0,0"/>
+                            </Grid>
+                            <Button Grid.Column="2" x:Name="Browse" Click="BrowseClick" Content="选择文件夹" Margin="10,0,0,0"/>
+                            <TextBlock Grid.Row="2" Style="{StaticResource Heading}" FontSize="14" Text="连接方式" Margin="0,0,18,0"/>
+                            <Grid Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="84"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="Adapter" DisplayMemberPath="Display" SelectionChanged="NetworkChanged"
+                                          AutomationProperties.Name="监听地址" DropDownOpened="AdapterOpened"/>
+                                <TextBlock Grid.Column="1" VerticalAlignment="Center" Margin="17,0,11,0" Text="端口" Foreground="{StaticResource Muted}"/>
+                                <TextBox Grid.Column="2" x:Name="Port" MaxLength="5" Text="47321" TextAlignment="Center"
+                                         AutomationProperties.Name="端口" ToolTip="默认端口为 47321。填 0 可自动分配可用端口。"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="0">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="86"/>
+                                <RowDefinition Height="51"/>
+                                <RowDefinition/>
+                                <RowDefinition Height="45"/>
+                            </Grid.RowDefinitions>
+                            <Border Background="#FBFBFF" CornerRadius="14,14,0,0" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="18,13">
+                                <UniformGrid Rows="1" Columns="4">
+                                    <StackPanel Margin="5,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Hint}" Text="歌曲"/>
+                                        <TextBlock Style="{StaticResource Number}" x:Name="SongCount" Foreground="{StaticResource Accent}" Text="—"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Hint}" Text="配套歌词"/>
+                                        <TextBlock Style="{StaticResource Number}" x:Name="LyricCount" Text="—"/>
+                                    </StackPanel>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Hint}" Text="音乐容量"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Number}" x:Name="MusicSize" Text="—"/>
+                                            <TextBlock x:Name="SizeUnit" Style="{StaticResource Hint}" Margin="5,0,0,4" VerticalAlignment="Bottom"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <StackPanel Margin="20,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource Hint}" Text="需留意"/>
+                                        <TextBlock Style="{StaticResource Number}" x:Name="NoticeCount" Text="—"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                            </Border>
+                            <Border Grid.Row="1" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="21,0">
+                                <DockPanel>
+                                    <RadioButton x:Name="SongsTab" Content="歌曲清单" Style="{StaticResource Tab}" IsChecked="True" Checked="ChangeTab"/>
+                                    <RadioButton x:Name="WarningsTab" Content="需留意" Style="{StaticResource Tab}" Checked="ChangeTab"/>
+                                    <RadioButton x:Name="ActivityTab" Content="最近活动" Style="{StaticResource Tab}" Checked="ChangeTab"/>
+                                    <Grid MaxWidth="198" VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                                        <TextBox x:Name="Search" Padding="31,5,25,5" MaxLength="140" MinHeight="29" TextChanged="SearchChanged" AutomationProperties.Name="搜索清单"/>
+                                        <TextBlock Style="{StaticResource Symbol}" FontSize="14" Text="&#xE721;" Margin="10,0,0,0"
+                                                   IsHitTestVisible="False" Foreground="{StaticResource Muted}" HorizontalAlignment="Left"/>
+                                        <TextBlock x:Name="SearchHint" IsHitTestVisible="False" Style="{StaticResource Hint}" Margin="32,0,0,0" Text="搜索歌曲、歌手或目录"/>
+                                        <Button x:Name="ClearSearch" Click="ClearSearchClick" HorizontalAlignment="Right" Style="{StaticResource Link}"
+                                                Visibility="Collapsed" ToolTip="清空搜索"><TextBlock Style="{StaticResource Symbol}" FontSize="11" Text="&#xE711;"/></Button>
+                                    </Grid>
+                                </DockPanel>
+                            </Border>
+                            <ListBox Grid.Row="2" x:Name="Rows" Background="Transparent" BorderThickness="0" Padding="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                                     HorizontalContentAlignment="Stretch" ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Outer" Background="Transparent">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Outer" Property="Background" Value="#F8F9FD"/></Trigger>
+                                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Outer" Property="Background" Value="#F0F1FF"/></Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="21,0,17,0" Padding="0,9" BorderBrush="#F0F1F5" BorderThickness="0,0,0,1" ToolTip="{Binding Tooltip}">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" Style="{StaticResource Hint}" TextAlignment="Right"
+                                                           MinWidth="{Binding SizeWidth}" Margin="6,0,0,0"/>
+                                                <TextBlock DockPanel.Dock="Right" Text="{Binding Duration}" Style="{StaticResource Hint}"
+                                                           MinWidth="{Binding DurationWidth}" TextAlignment="Right" Margin="6,0,0,0"/>
+                                                <Border DockPanel.Dock="Right" Background="{Binding Color}" CornerRadius="5" Padding="7,3" VerticalAlignment="Center" Margin="8,0">
+                                                    <TextBlock Text="{Binding Tag}" FontSize="11" FontWeight="Medium" Foreground="{Binding Tone}"/>
+                                                </Border>
+                                                <Border DockPanel.Dock="Left" Background="{Binding Color}" CornerRadius="8" Height="34" Width="34" VerticalAlignment="Center" Margin="0,0,11,0">
+                                                    <TextBlock Text="{Binding Icon}" Style="{StaticResource Symbol}" HorizontalAlignment="Center" Foreground="{Binding Tone}"/>
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}" Foreground="{StaticResource Ink}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Subtitle}" Margin="0,2,0,0" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <StackPanel x:Name="Empty" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <Border Width="52" Height="52" Background="{StaticResource Pale}" CornerRadius="16" Margin="0,0,0,12">
+                                        <TextBlock FontSize="25" x:Name="EmptySymbol" Text="&#xE8D6;" Style="{StaticResource Symbol}" Foreground="{StaticResource Accent}" HorizontalAlignment="Center"/>
+                                </Border>
+                                <TextBlock x:Name="EmptyTitle" Style="{StaticResource Heading}" HorizontalAlignment="Center" Text="还没有选择曲库"/>
+                                <TextBlock x:Name="EmptyHelp" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,6,0,0" Text="选择音乐文件夹，启动后即可查看歌曲和歌词。"/>
+                            </StackPanel>
+                            <Border Grid.Row="3" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="20,0,14,0">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Link}" x:Name="Rescan" Click="RefreshClick" IsEnabled="False">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Style="{StaticResource Symbol}" FontSize="14" Text="&#xE895;"/>
+                                            <TextBlock x:Name="RescanText" Text="重新扫描" Margin="7,0,0,0"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock x:Name="ScanInfo" Style="{StaticResource Hint}" Text="服务启动后会自动扫描子文件夹" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                            </Border>
+                            <ProgressBar x:Name="Busy" Grid.Row="3" Height="3" VerticalAlignment="Top" Background="#EDEBFF"
+                                         BorderThickness="0" Foreground="{StaticResource Accent}" IsIndeterminate="True" Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="16"/>
+                        <RowDefinition/>
+                    </Grid.RowDefinitions>
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Border Background="{StaticResource Pale}" DockPanel.Dock="Right" Padding="9,4" CornerRadius="8">
+                                    <TextBlock x:Name="AdapterLabel" Foreground="{StaticResource Accent}" FontSize="12" Text="仅本机"/>
+                                </Border>
+                                <TextBlock Style="{StaticResource Heading}" Text="手机连接"/>
+                            </DockPanel>
+                            <TextBlock x:Name="ConnectHelp" Margin="0,12,0,14" Style="{StaticResource Hint}" TextWrapping="Wrap" LineHeight="21"/>
+                            <Border Background="#F6F7FB" CornerRadius="9" Padding="11,6,5,6">
+                                <DockPanel>
+                                    <Button x:Name="Copy" DockPanel.Dock="Right" Style="{StaticResource Link}" Click="CopyClick"
+                                            ToolTip="复制服务地址" AutomationProperties.Name="复制地址">
+                                        <TextBlock x:Name="CopyGlyph" Style="{StaticResource Symbol}" FontSize="14" Text="&#xE8C8;"/>
+                                    </Button>
+                                    <TextBlock x:Name="Endpoint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontFamily="Consolas, Microsoft YaHei UI"/>
+                                </DockPanel>
+                            </Border>
+                            <Button x:Name="Pair" Margin="0,13,0,0" Background="{StaticResource Pale}" BorderBrush="{StaticResource Pale}"
+                                    MinHeight="38" Foreground="{StaticResource Accent}" Click="PairClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Symbol}" FontSize="15" Text="&#xE710;"/>
+                                    <TextBlock Margin="8,0,0,0" Text="生成配对码"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource Card}" Padding="20,17,20,16">
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Padding="0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition MinHeight="82"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Style="{StaticResource Hint}" x:Name="DeviceCount" Text="0 台"/>
+                                    <TextBlock Style="{StaticResource Heading}" Text="已配对设备"/>
+                                </DockPanel>
+                                <StackPanel x:Name="NoDevices" Grid.Row="1" VerticalAlignment="Center" Margin="0,12">
+                                    <TextBlock Style="{StaticResource Symbol}" Text="&#xE8EA;" HorizontalAlignment="Center" FontSize="28" Foreground="#9DA7BF"/>
+                                    <TextBlock Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,9,0,0" x:Name="DeviceHint" Text="配对后可在这里管理手机"/>
+                                </StackPanel>
+                                <StackPanel x:Name="DeviceControls" Grid.Row="1" Visibility="Collapsed" Margin="0,10" VerticalAlignment="Center">
+                                    <ComboBox x:Name="Phones" DisplayMemberPath="Name" AutomationProperties.Name="已配对手机" SelectionChanged="PhoneChanged"/>
+                                    <DockPanel Margin="0,5,0,0">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="撤销配对" Foreground="#B34141" Click="RevokeClick"/>
+                                        <TextBlock Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" x:Name="PairedAt"/>
+                                    </DockPanel>
+                                </StackPanel>
+                                <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,15,0,0">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Border DockPanel.Dock="Right" Background="#E6F6F2" CornerRadius="8" Padding="9,4" x:Name="ModeBadge">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock x:Name="ModeIcon" Style="{StaticResource Symbol}" Foreground="#18705E" FontSize="12" Text="&#xE72E;"/>
+                                                    <TextBlock x:Name="ModeText" Foreground="#18705E" Margin="5,0,0,0" FontSize="12" Text="只读"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <TextBlock Style="{StaticResource Heading}" Text="首次补齐"/>
+                                        </DockPanel>
+                                        <TextBlock x:Name="ImportHint" Style="{StaticResource Hint}" Margin="0,11,0,11" TextWrapping="Wrap" LineHeight="20"/>
+                                        <CheckBox x:Name="AllowReceive" VerticalContentAlignment="Center" Content="允许接收手机独有的歌曲"
+                                                  Checked="ReceiveChanged" Unchecked="ReceiveChanged" Margin="0,0,0,4"/>
+                                        <Button x:Name="Arm" Content="授权所选手机" Click="ArmClick" Margin="0,8,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <Grid x:Name="PairLayer" Visibility="Collapsed" Background="#76121A32" KeyboardNavigation.TabNavigation="Cycle">
+            <Border Width="428" Style="{StaticResource Card}" VerticalAlignment="Center" Padding="26,20,26,22">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Click="ClosePairClick" ToolTip="关闭配对码" AutomationProperties.Name="关闭配对码">
+                            <TextBlock Style="{StaticResource Symbol}" FontSize="15" Text="&#xE711;"/>
+                        </Button>
+                        <TextBlock Style="{StaticResource Heading}" Text="配对新手机"/>
+                    </DockPanel>
+                    <TextBlock x:Name="PairHelp" Style="{StaticResource Hint}" Margin="0,10,0,3" TextWrapping="Wrap" LineHeight="19"/>
+                    <Image x:Name="Qr" Width="212" Height="212" RenderOptions.BitmapScalingMode="NearestNeighbor" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="PairCode" HorizontalAlignment="Center" FontSize="32" FontWeight="SemiBold" FontFamily="Consolas" Foreground="{StaticResource Accent}"/>
+                    <TextBlock x:Name="Remaining" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,2,0,13"/>
+                    <Border Background="#F5F6FB" CornerRadius="9" Padding="12,9">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Hint}" Text="手动配对时，请先核对证书指纹（SHA-256）"/>
+                            <TextBlock x:Name="Pin" Margin="0,5,0,0" FontFamily="Consolas" TextWrapping="Wrap" FontSize="13"/>
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="EndPair" Click="ClosePairClick" Margin="0,15,0,0" Content="取消配对" MinHeight="36"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

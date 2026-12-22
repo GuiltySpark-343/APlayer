@@ -6,3 +6,4 @@ dist/
 *.user
 *.suo
 *.wixpdb
+!licenses/TagLibSharp-LICENSE.txt
