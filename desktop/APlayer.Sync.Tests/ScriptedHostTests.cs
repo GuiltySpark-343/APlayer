@@ -21,9 +21,13 @@ public sealed class ScriptedHostTests
         File.Copy(fixture, Path.Combine(library.FullName, "测试.flac"));
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "APlayer.Sync.exe"))
         {
-            UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
             WorkingDirectory = sandbox.FullName,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
             ArgumentList = { "--headless", "--library", library.FullName, "--state",
                 Path.Combine(sandbox.FullName, "state"), "--port", "0" }
         };
@@ -49,7 +53,8 @@ public sealed class ScriptedHostTests
                 UseProxy = false,
                 ServerCertificateCustomValidationCallback = (_, cert, _, _) =>
                     cert?.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint
-            }) { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(8) })
+            })
+            { BaseAddress = uri, Timeout = TimeSpan.FromSeconds(8) })
             {
                 Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/v1/status")).StatusCode);
                 if (allowPairing)

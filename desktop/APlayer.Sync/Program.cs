@@ -46,8 +46,13 @@ internal static class Program
         var snapshot = server.Manifest;
         await Console.Out.WriteLineAsync(JsonSerializer.Serialize(new
         {
-            address = server.Address, sha256 = server.Fingerprint, server.HostName, pairing = pair,
-            snapshot.Complete, snapshot.Version, audioCount = snapshot.Files.Count(f => f.Kind == "audio"),
+            address = server.Address,
+            sha256 = server.Fingerprint,
+            server.HostName,
+            pairing = pair,
+            snapshot.Complete,
+            snapshot.Version,
+            audioCount = snapshot.Files.Count(f => f.Kind == "audio"),
             issueCount = snapshot.Issues.Count
         }, JsonSerializerOptions.Web));
         await Console.Out.FlushAsync();

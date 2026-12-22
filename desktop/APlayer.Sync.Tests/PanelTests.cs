@@ -31,7 +31,8 @@ public sealed class PanelTests
                 finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Normal); }
             });
             Dispatcher.Run();
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         await completion.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -89,7 +90,8 @@ public sealed class PanelTests
                 ServerCertificateCustomValidationCallback = (_, cert, _, _) =>
                     cert?.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint &&
                     cert.GetNameInfo(X509NameType.DnsName, false) == hostname
-            }) { BaseAddress = new Uri(window.Endpoint.Text) };
+            })
+            { BaseAddress = new Uri(window.Endpoint.Text) };
             var code = window.PairCode.Text.Replace(" ", "");
             var response = await client.PostAsJsonAsync("/v1/pair", new { name = "测试手机", code });
             response.EnsureSuccessStatusCode();
