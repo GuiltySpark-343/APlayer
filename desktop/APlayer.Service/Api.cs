@@ -68,7 +68,7 @@ public sealed partial class SyncServer
         app.MapPost("/v1/pair", async (HttpContext context) =>
         {
             LimitBody(context, 2048);
-            var response = _identity.Pair(await ReadJson<PairRequest>(context));
+            var response = FinishPairing(await ReadJson<PairRequest>(context));
             Log("新设备已配对");
             return Results.Ok(response);
         });
@@ -77,6 +77,7 @@ public sealed partial class SyncServer
         {
             var manifest = await RefreshAsync(context.RequestAborted);
             var id = Device(context).Id;
+            var import = _gate.Status;
             var songs = manifest.Files.Where(f => f.Kind == "audio").ToArray();
             return Results.Ok(new
             {
@@ -84,7 +85,8 @@ public sealed partial class SyncServer
                 audioCount = songs.Length, distinctCount = songs.Select(x => x.Sha256).Distinct().Count(),
                 lyricsCount = manifest.Files.Count - songs.Length,
                 musicBytes = songs.Sum(f => f.Size), issueCount = manifest.Issues.Count,
-                freeBytes = _gate.FreeBytes, receiveEnabled = _gate.Status?.DeviceId == id,
+                freeBytes = _gate.FreeBytes, receiveEnabled = import?.DeviceId == id,
+                receiving = import?.DeviceId == id && import.IsReceiving,
                 merge = _gate.Receipt(id)
             });
         });
@@ -106,10 +108,10 @@ public sealed partial class SyncServer
         app.MapPost("/v1/merge", async (HttpContext context) =>
         {
             var deviceId = Device(context).Id;
-            _gate.CheckAccess(deviceId);
+            var window = _gate.CheckAccess(deviceId);
             var request = await ReadJson<MergeRequest>(context);
             var snapshot = await RefreshAsync(context.RequestAborted);
-            var receipt = _gate.Approve(deviceId, request, snapshot);
+            var receipt = _gate.Approve(deviceId, window, request, snapshot);
             Log($"已确认首次补齐 · 等待 {receipt.Total} 个文件");
             return Results.Ok(receipt);
         });
@@ -173,7 +175,7 @@ public sealed partial class SyncServer
         if (receipt.Total == receipt.Completed.Length)
         {
             Log("本批接收已结束，恢复只读");
-            await RefreshAsync(context.RequestAborted);
+            await RefreshAfterImport();
         }
         return Results.Ok(receipt);
     }

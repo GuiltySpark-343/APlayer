@@ -52,7 +52,7 @@ public sealed record PairChallenge(string Code, DateTimeOffset ExpiresAt);
 public sealed record PairedDevice(string Id, string Name, DateTimeOffset PairedAt);
 public sealed record PairResponse(string DeviceId, string Token, string LibraryId);
 public sealed record ServiceActivity(DateTimeOffset Time, string Text);
-public sealed record ImportStatus(string DeviceId, DateTimeOffset ExpiresAt, int Completed, int Total);
+public sealed record ImportStatus(string DeviceId, DateTimeOffset ExpiresAt, int Completed, int Total, bool IsReceiving);
 public sealed record MergeRequest(string LibraryId, string Version, bool Confirmed, IncomingFile[] Files);
 public sealed record ImportReceipt(string Id, DateTimeOffset ExpiresAt, int[] Completed, int Total);
 internal sealed record PairRequest(string Name, string Code);

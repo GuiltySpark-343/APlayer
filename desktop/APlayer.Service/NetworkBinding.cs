@@ -8,6 +8,17 @@ public sealed record NetworkBinding(IPAddress Address, IPAddress Mask, int Inter
 {
     public string Display => InterfaceIndex == 0 ? "仅本机  ·  127.0.0.1" : $"{Name}  ·  {Address}";
 
+    internal static NetworkBinding Select(IEnumerable<NetworkBinding> choices, IPAddress address)
+    {
+        var matches = choices.Where(b => b.Address.Equals(address)).Take(2).ToArray();
+        return matches.Length switch
+        {
+            1 => matches[0],
+            0 => throw new ArgumentException("请选择本机或一个可用的局域网地址。"),
+            _ => throw new ArgumentException("多张网卡正在使用同一地址，请选择其他地址。")
+        };
+    }
+
     public static IReadOnlyList<NetworkBinding> Available()
     {
         List<NetworkBinding> result = [new(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"), 0, "仅本机")];

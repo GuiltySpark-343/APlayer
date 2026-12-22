@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace APlayer.Service.Tests;
 
-public sealed class ServerTests : IAsyncLifetime
+public sealed partial class ServerTests : IAsyncLifetime
 {
     private readonly string _sandbox = Path.Combine(Path.GetTempPath(), "aplayer-service-" + Guid.NewGuid().ToString("N"));
     private string Root => Path.Combine(_sandbox, "music");

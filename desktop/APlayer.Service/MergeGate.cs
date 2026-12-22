@@ -57,7 +57,7 @@ internal sealed class MergeGate : IDisposable
             lock (_gate)
             {
                 var g = Current;
-                return g == null ? null : new(g.DeviceId, g.ExpiresAt, g.Completed.Count, g.Files?.Length ?? 0);
+                return g == null ? null : new(g.DeviceId, g.ExpiresAt, g.Completed.Count, g.Files?.Length ?? 0, g.Writing);
             }
         }
     }
@@ -91,16 +91,17 @@ internal sealed class MergeGate : IDisposable
         return g;
     }
 
-    public void CheckAccess(string deviceId)
+    public string CheckAccess(string deviceId)
     {
-        lock (_gate) Require(deviceId);
+        lock (_gate) return Require(deviceId).Id;
     }
 
-    public ImportReceipt Approve(string deviceId, MergeRequest request, LibraryManifest library)
+    public ImportReceipt Approve(string deviceId, string window, MergeRequest request, LibraryManifest library)
     {
         lock (_gate)
         {
             var original = Require(deviceId);
+            if (original.Id != window) throw new SyncFault(403, "receive_not_authorized");
             if (original.Files != null) throw new SyncFault(409, "merge_already_active");
             if (!request.Confirmed || request.Files is not { Length: > 0 and <= 4096 })
                 throw new SyncFault(400, "confirmation_required");
@@ -108,6 +109,8 @@ internal sealed class MergeGate : IDisposable
                 throw new SyncFault(409, "check_library_again");
 
             ValidateBatch(request.Files, library);
+            // Validation may traverse thousands of paths. Check the original deadline again.
+            if (Current != original) throw new SyncFault(403, "receive_not_authorized");
             // Once the phone confirms a fixed list, allow time for the first full library transfer.
             _grant = new Grant(deviceId, _clock.GetUtcNow().AddHours(2), _clock) { Files = request.Files };
             foreach (var song in library.Files.Where(f => f.Kind == "audio"))

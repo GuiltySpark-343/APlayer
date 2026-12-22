@@ -46,8 +46,7 @@ public sealed partial class SyncServer : IAsyncDisposable
     private SyncServer(SyncOptions options, TimeProvider clock)
     {
         _options = options;
-        _binding = NetworkBinding.Available().FirstOrDefault(b => b.Address.Equals(options.Address))
-            ?? throw new ArgumentException("请选择本机或一个可用的局域网地址。");
+        _binding = NetworkBinding.Select(NetworkBinding.Available(), options.Address);
         _catalog = new MusicCatalog(options.LibraryPath);
         _identity = new Identity(options, clock);
         _gate = new MergeGate(options, LibraryId, clock);
@@ -134,7 +133,38 @@ public sealed partial class SyncServer : IAsyncDisposable
         }
     }
 
-    public PairChallenge BeginPairing() => _identity.BeginPairing();
+    public PairChallenge BeginPairing()
+    {
+        lock (_controlLock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            return _identity.BeginPairing();
+        }
+    }
+
+    private PairResponse FinishPairing(PairRequest input)
+    {
+        lock (_controlLock)
+        {
+            if (_disposed != 0) throw new SyncFault(503, "service_stopping");
+            return _identity.Pair(input);
+        }
+    }
+
+    private async Task RefreshAfterImport()
+    {
+        // An in-flight scan may have already passed the destination folder.
+        Task? prior;
+        lock (_refreshLock) prior = _refresh;
+        if (prior != null) await prior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try { await RefreshAsync(_lifetime.Token).ConfigureAwait(false); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
+        {
+            // Publication has succeeded. A failed refresh must not look like a failed upload.
+            Log("文件已接收，请重新检查曲库");
+        }
+    }
+
     public void StopPairing() => _identity.StopPairing();
 
     public void Revoke(string deviceId)
@@ -151,6 +181,7 @@ public sealed partial class SyncServer : IAsyncDisposable
     {
         lock (_controlLock)
         {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
             if (!Devices.Any(d => d.Id == deviceId)) throw new InvalidOperationException("请先配对手机。");
             _gate.Arm(deviceId);
             Log("已为指定手机开启首次接收窗口");
@@ -174,10 +205,14 @@ public sealed partial class SyncServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        lock (_controlLock)
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _identity.StopPairing();
+            _gate.Dispose();
+        }
         _lifetime.Cancel();
         _discovery?.Dispose();
-        _gate.Dispose();
         try
         {
             if (_web != null)
