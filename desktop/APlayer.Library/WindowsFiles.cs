@@ -88,7 +88,7 @@ internal static class WindowsFiles
 
     // FILE_RENAME_INFO with ReplaceIfExists = FALSE. Both promotion and cleanup operate
     // on our open temporary file, without a close/reopen window or a path-based delete.
-    internal static void Publish(FileStream temp, string target)
+    internal static async Task PublishAsync(FileStream temp, string target, CancellationToken token)
     {
         var path = ExtendedPath(target);
         var lengthOffset = IntPtr.Size * 2;
@@ -96,8 +96,17 @@ internal static class WindowsFiles
         var buffer = new byte[lengthOffset + 4 + bytes + 2];
         BitConverter.TryWriteBytes(buffer.AsSpan(lengthOffset), bytes);
         Encoding.Unicode.GetBytes(path, buffer.AsSpan(lengthOffset + 4));
-        if (!SetFileInformationByHandle(temp.SafeFileHandle, 3, buffer, buffer.Length))
-            throw FileError("Cannot publish the file without overwriting.");
+        // A simultaneous scan briefly holds a read lease on the same directory.
+        // Retry sharing violations only. A name collision must fail immediately.
+        for (int attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            if (SetFileInformationByHandle(temp.SafeFileHandle, 3, buffer, buffer.Length)) return;
+            var error = Marshal.GetLastPInvokeError();
+            if (error != 32 || attempt >= 24)
+                throw new IOException("Cannot publish the file without overwriting.", new Win32Exception(error));
+            await Task.Delay(Math.Min(200, (attempt + 1) * 25), token).ConfigureAwait(false);
+        }
     }
 
     internal static void Discard(FileStream temp)

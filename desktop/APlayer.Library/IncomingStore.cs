@@ -59,7 +59,7 @@ public sealed class IncomingStore(string root)
             if (extension == ".lrc" ? !AudioProbe.IsLyrics(temp) : AudioProbe.Read(temp)?.Format != extension[1..])
                 throw new InvalidDataException("Content does not match the declared file type.");
             cancellationToken.ThrowIfCancellationRequested();
-            WindowsFiles.Publish(temp, target);
+            await WindowsFiles.PublishAsync(temp, target, cancellationToken);
         }
         catch
         {

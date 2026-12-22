@@ -234,6 +234,24 @@ public sealed class IncomingTests : TestFolder
     }
 
     [Fact]
+    public async Task PublicationWaitsForAnOverlappingScanToReleaseTheFolder()
+    {
+        var data = Tone();
+        var store = new IncomingStore(Root);
+        using var paused = new PausedStream(data);
+        var receive = store.ReceiveAsync(Item("scan.wav", data), paused);
+        await paused.Paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using (var scan = DirectoryLease.Open(Root))
+        {
+            paused.Resume.SetResult();
+            await Task.Delay(100);
+            Assert.False(receive.IsFaulted, receive.Exception?.GetBaseException().Message);
+        }
+        await receive.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(data, File.ReadAllBytes(Path.Combine(Root, "scan.wav")));
+    }
+
+    [Fact]
     public async Task ConcurrentSenderCannotReplaceFirstPublishedCopy()
     {
         var bytes = Tone();
