@@ -124,11 +124,16 @@ public sealed class PanelTests
                 Assert.True(allowed.Arm.IsEnabled);
                 Assert.Equal("只读", allowed.ModeText.Text);
                 Render(allowed, "allow", 946, 632);
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                allowed.Closed += (_, _) => closed.TrySetResult();
+                allowed.Close();
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(6));
+                Assert.Empty(allowed.Rows.Items);
             }
             finally
             {
                 await allowed.StopServiceAsync();
-                allowed.Close();
+                if (allowed.IsLoaded) allowed.Close();
             }
         }
         finally
