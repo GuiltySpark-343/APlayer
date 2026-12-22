@@ -35,11 +35,11 @@ public sealed class MusicCatalog(string root)
         var pending = new Stack<string>();
         pending.Push(directory);
         var complete = true;
-        using var rootLease = DirectoryLease.Open(directory);
+        using var rootLease = DirectoryLease.Open(directory, protectRoot: false);
         while (pending.TryPop(out var folder))
         {
             token.ThrowIfCancellationRequested();
-            using var lease = new DirectoryLease();
+            using var lease = DirectoryLease.Open(directory);
             try
             {
                 lease.Enter(directory, folder);

@@ -50,6 +50,10 @@ public sealed class IncomingStore(string root)
         await using var temp = WindowsFiles.CreateTemporary(staging);
         try
         {
+            // The exclusive staging file now keeps the leaf nonempty. Keep
+            // the directory pins until publication, but let Windows rename
+            // children in this directory during the network transfer.
+            lease.ReleaseWriteGuard();
             await CopyAndCheckAsync(input, temp, item, cancellationToken);
             var extension = Path.GetExtension(target).ToLowerInvariant();
             if (extension == ".lrc" ? !AudioProbe.IsLyrics(temp) : AudioProbe.Read(temp)?.Format != extension[1..])

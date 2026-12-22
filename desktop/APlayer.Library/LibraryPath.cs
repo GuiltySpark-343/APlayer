@@ -46,8 +46,9 @@ internal static class LibraryPath
 internal sealed class DirectoryLease : IDisposable
 {
     private readonly Stack<SafeFileHandle> handles = [];
+    private SafeFileHandle? guard;
 
-    internal static DirectoryLease Open(string root)
+    internal static DirectoryLease Open(string root, bool protectRoot = true)
     {
         var lease = new DirectoryLease();
         try
@@ -57,6 +58,7 @@ internal sealed class DirectoryLease : IDisposable
                 ancestors.Push(dir.FullName);
             foreach (var path in ancestors)
                 lease.handles.Push(WindowsFiles.OpenDirectory(path));
+            if (protectRoot) lease.Guard(root);
             return lease;
         }
         catch
@@ -64,6 +66,21 @@ internal sealed class DirectoryLease : IDisposable
             lease.Dispose();
             throw;
         }
+    }
+
+    // Only the leaf needs a write exclusion. Its pinned handle keeps every
+    // ancestor nonempty and the other handles continue to prevent renames.
+    private void Guard(string path)
+    {
+        var next = WindowsFiles.OpenDirectory(path, protectWrites: true);
+        guard?.Dispose();
+        guard = next;
+    }
+
+    internal void ReleaseWriteGuard()
+    {
+        guard?.Dispose();
+        guard = null;
     }
 
     internal bool Enter(string root, string directory, bool create = false, bool allowMissing = false)
@@ -85,12 +102,14 @@ internal sealed class DirectoryLease : IDisposable
                 Directory.CreateDirectory(path);
                 handles.Push(WindowsFiles.OpenDirectory(path));
             }
+            Guard(path);
         }
         return true;
     }
 
     public void Dispose()
     {
+        ReleaseWriteGuard();
         while (handles.TryPop(out var handle)) handle.Dispose();
     }
 }
