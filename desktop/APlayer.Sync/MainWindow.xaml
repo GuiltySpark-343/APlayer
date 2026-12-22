@@ -260,7 +260,7 @@
                                     <TextBlock Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,9,0,0" x:Name="DeviceHint" Text="配对后可在这里管理手机"/>
                                 </StackPanel>
                                 <StackPanel x:Name="DeviceControls" Grid.Row="1" Visibility="Collapsed" Margin="0,10" VerticalAlignment="Center">
-                                    <ComboBox x:Name="Phones" DisplayMemberPath="Name" AutomationProperties.Name="已配对手机" SelectionChanged="PhoneChanged"/>
+                                    <ComboBox x:Name="Phones" DisplayMemberPath="Display" AutomationProperties.Name="已配对手机" SelectionChanged="PhoneChanged"/>
                                     <DockPanel Margin="0,5,0,0">
                                         <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="撤销配对" Foreground="#B34141" Click="RevokeClick"/>
                                         <TextBlock Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis" x:Name="PairedAt"/>
@@ -305,6 +305,10 @@
                     <TextBlock x:Name="Remaining" Style="{StaticResource Hint}" HorizontalAlignment="Center" Margin="0,2,0,13"/>
                     <Border Background="#F5F6FB" CornerRadius="9" Padding="12,9">
                         <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock Style="{StaticResource Hint}" Text="服务主机名" Margin="0,0,10,0"/>
+                                <TextBlock x:Name="TlsName" FontFamily="Consolas" FontSize="13" VerticalAlignment="Center"/>
+                            </DockPanel>
                             <TextBlock Style="{StaticResource Hint}" Text="手动配对时，请先核对证书指纹（SHA-256）"/>
                             <TextBlock x:Name="Pin" Margin="0,5,0,0" FontFamily="Consolas" TextWrapping="Wrap" FontSize="13"/>
                         </StackPanel>

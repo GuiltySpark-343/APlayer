@@ -1,6 +1,8 @@
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -79,20 +81,26 @@ public sealed class PanelTests
             // Only render with temporary credentials for this local fixture. Never capture a live user session.
             Render(window, "pair");
             var fingerprint = window.Pin.Text.Replace(" ", "").Replace("\n", "");
+            var hostname = window.TlsName.Text;
+            Assert.Matches("^aplayer-[a-f0-9]{12}\\.local$", hostname);
             using var client = new HttpClient(new HttpClientHandler
             {
                 UseProxy = false,
                 ServerCertificateCustomValidationCallback = (_, cert, _, _) =>
-                    cert?.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint
+                    cert?.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint &&
+                    cert.GetNameInfo(X509NameType.DnsName, false) == hostname
             }) { BaseAddress = new Uri(window.Endpoint.Text) };
             var code = window.PairCode.Text.Replace(" ", "");
-            (await client.PostAsJsonAsync("/v1/pair", new { name = "测试手机", code })).EnsureSuccessStatusCode();
+            var response = await client.PostAsJsonAsync("/v1/pair", new { name = "测试手机", code });
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var shortId = result.GetProperty("deviceId").GetString()![..8];
             await window.RescanAsync();
             Assert.Equal(Visibility.Collapsed, window.PairLayer.Visibility);
             Assert.Equal("1 台", window.DeviceCount.Text);
             Render(window, "paired");
-            Assert.Contains("测试手机", VisibleText(window.Phones));
-            Assert.False(window.Arm.IsVisible);
+            Assert.Contains(VisibleText(window.Phones), text => text.Contains("测试手机") && text.Contains(shortId));
+            Assert.Equal(Visibility.Collapsed, window.Arm.Visibility);
             window.HidePairing();
             Assert.Null(window.Qr.Source);
             Add("m4a", "新的歌.m4a");
@@ -102,6 +110,24 @@ public sealed class PanelTests
             Assert.True(window.Adapter.IsEnabled);
             Assert.False(window.AllowReceive.IsEnabled);
             Assert.True(window.Rows.Items.IsEmpty);
+            var allowed = new MainWindow(options with { Locked = false });
+            try
+            {
+                allowed.RootPath.Text = music.FullName;
+                Assert.True(allowed.AllowReceive.IsEnabled);
+                Assert.False(allowed.AllowReceive.IsChecked);
+                allowed.AllowReceive.IsChecked = true;
+                await allowed.StartServiceAsync();
+                Assert.Equal(Visibility.Visible, allowed.Arm.Visibility);
+                Assert.True(allowed.Arm.IsEnabled);
+                Assert.Equal("只读", allowed.ModeText.Text);
+                Render(allowed, "allow", 946, 632);
+            }
+            finally
+            {
+                await allowed.StopServiceAsync();
+                allowed.Close();
+            }
         }
         finally
         {

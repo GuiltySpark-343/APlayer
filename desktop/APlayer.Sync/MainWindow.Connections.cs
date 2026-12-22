@@ -8,6 +8,11 @@ namespace APlayer.Sync;
 
 internal sealed partial class MainWindow
 {
+    private sealed record DeviceLine(PairedDevice Device)
+    {
+        public string Display => $"{Device.Id[..8]}  ·  {Device.Name}";
+    }
+
     private IReadOnlyList<PairedDevice> _devices = [];
     private bool? _importActive;
     private DateTimeOffset _copyReset;
@@ -52,7 +57,8 @@ internal sealed partial class MainWindow
         PairCode.Text = challenge.Code.Insert(4, " ");
         PairHelp.Text = IPAddress.IsLoopback(IPAddress.Parse(_server.Address.Host))
             ? "此配对码仅供本机测试。连接手机时，请先停止服务，选择局域网网卡后再启动。"
-            : $"用同一网络上的 APlayer 扫码，或在手机上连接 {Endpoint.Text} 并输入配对码。";
+            : $"用 APlayer 扫码，或手动输入 {Endpoint.Text} 和下方主机名，核对指纹后再输入配对码。";
+        TlsName.Text = _server.HostName;
         var hash = _server.Fingerprint;
         Pin.Text = string.Join("\n", hash.Chunk(32).Select(line => string.Join(" ",
             line.Chunk(8).Select(value => new string(value)))));
@@ -97,7 +103,7 @@ internal sealed partial class MainWindow
         PairLayer.Visibility = Visibility.Collapsed;
         Page.IsEnabled = true;
         Qr.Source = null;
-        Pin.Text = PairCode.Text = Remaining.Text = "";
+        Pin.Text = TlsName.Text = PairCode.Text = Remaining.Text = "";
     }
 
     private void UpdateDevices()
@@ -105,11 +111,13 @@ internal sealed partial class MainWindow
         var paired = _server?.Devices ?? [];
         if (!_devices.SequenceEqual(paired))
         {
-            var old = Phones.SelectedItem as PairedDevice;
+            var old = Phones.SelectedItem as DeviceLine;
             var latest = paired.LastOrDefault(d => !_devices.Contains(d));
             _devices = paired;
-            Phones.ItemsSource = paired;
-            Phones.SelectedItem = latest ?? paired.FirstOrDefault(d => d.Id == old?.Id) ?? paired.FirstOrDefault();
+            var lines = paired.Select(d => new DeviceLine(d)).ToArray();
+            Phones.ItemsSource = lines;
+            Phones.SelectedItem = lines.FirstOrDefault(line => line.Device.Id == (latest?.Id ?? old?.Device.Id))
+                ?? lines.FirstOrDefault();
         }
         DeviceCount.Text = $"{paired.Count} 台";
         NoDevices.Visibility = Visible(paired.Count == 0);
@@ -120,17 +128,17 @@ internal sealed partial class MainWindow
     private void PhoneChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_ready) return;
-        PairedAt.Text = Phones.SelectedItem is PairedDevice device ?
-            $"配对于 {device.PairedAt.ToLocalTime():yyyy-MM-dd HH:mm}" : "";
+        PairedAt.Text = Phones.SelectedItem is DeviceLine line ?
+            $"配对于 {line.Device.PairedAt.ToLocalTime():yyyy-MM-dd HH:mm}" : "";
         UpdateImport();
     }
 
     private void RevokeClick(object sender, RoutedEventArgs e)
     {
-        if (_server == null || Phones.SelectedItem is not PairedDevice selected) return;
-        if (MessageBox.Show(this, $"撤销「{selected.Name}」的访问权限？正在进行的传输将中止，已收到的文件会保留。",
+        if (_server == null || Phones.SelectedItem is not DeviceLine selected) return;
+        if (MessageBox.Show(this, $"撤销「{selected.Display}」的访问权限？正在进行的传输将中止，已收到的文件会保留。",
                 "撤销配对", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        try { _server.Revoke(selected.Id); }
+        try { _server.Revoke(selected.Device.Id); }
         catch (Exception error) { ShowError(error); }
         RefreshPanel();
     }
@@ -159,9 +167,9 @@ internal sealed partial class MainWindow
         AllowReceive.Visibility = Visible(!_launch.Locked && _server == null);
         if (import != null)
         {
-            var device = _devices.SingleOrDefault(d => d.Id == import.DeviceId)?.Name;
+            var device = _devices.SingleOrDefault(d => d.Id == import.DeviceId);
             var progress = import.Total == 0 ? "等待手机确认清单" : $"已收到 {import.Completed} / {import.Total} 个文件";
-            ImportHint.Text = $"{device} · {progress}\n{Countdown(import.ExpiresAt)} 后关闭授权";
+            ImportHint.Text = $"{import.DeviceId[..8]} · {device?.Name} · {progress}\n{Countdown(import.ExpiresAt)} 后关闭授权";
         }
         else if (_launch.Locked) ImportHint.Text = "本次启动已锁定只读。可检查和下载歌曲，手机不能向此目录添加文件。";
         else if (enabled) ImportHint.Text = _server == null
@@ -178,13 +186,13 @@ internal sealed partial class MainWindow
         try
         {
             if (_server.Import != null) _server.StopImport();
-            else if (Phones.SelectedItem is PairedDevice selected)
+            else if (Phones.SelectedItem is DeviceLine selected)
             {
-                var prompt = $"允许「{selected.Name}」向以下目录补齐歌曲和歌词？\n\n{RootPath.Text}\n\n" +
+                var prompt = $"允许「{selected.Display}」向以下目录补齐歌曲和歌词？\n\n{RootPath.Text}\n\n" +
                     "请在手机上核对差异并在 10 分钟内确认。只会新建缺少的文件，已有文件保持原样。本批完成后自动关闭接收。";
                 if (MessageBox.Show(this, prompt, "首次补齐", MessageBoxButton.YesNo,
                         MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
-                    _server.ArmImport(selected.Id);
+                    _server.ArmImport(selected.Device.Id);
             }
         }
         catch (Exception error) { ShowError(error); }
