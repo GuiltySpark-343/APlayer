@@ -21,8 +21,19 @@ internal static class AudioProbe
         if (type == null) return null;
         try
         {
-            using var file = TagLib.File.Create(new Source(stream, type));
-            var properties = file.Properties;
+            // Read MP3 tags at their original positions, then direct the parser to
+            // the verified frame boundary so stray sync bytes cannot win its search.
+            var style = type == "mp3" ? TagLib.ReadStyle.None : TagLib.ReadStyle.Average;
+            using var file = TagLib.File.Create(new Source(stream, type), style);
+            TagLib.Properties properties;
+            if (type == "mp3")
+            {
+                file.Mode = TagLib.File.AccessMode.Read;
+                if (!TagLib.Mpeg.AudioHeader.Find(out var frame, file, start, 1)) return null;
+                frame.SetStreamLength(file.InvariantEndPosition - start);
+                properties = new TagLib.Properties(TimeSpan.Zero, frame);
+            }
+            else properties = file.Properties;
             if (properties.MediaTypes != TagLib.MediaTypes.Audio ||
                 properties.AudioChannels <= 0 || properties.AudioSampleRate <= 0 ||
                 properties.Duration <= TimeSpan.Zero) return null;
@@ -72,12 +83,12 @@ internal static class AudioProbe
             start = stream.Position = 10 + size + (header[3] == 4 && (header[5] & 16) != 0 ? 10 : 0);
             if (stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length) return null;
         }
-        if (header.StartsWith("fLaC"u8)) return "flac";
+        if (header.StartsWith("fLaC"u8)) return AudioPayload.HasFlacFrame(stream, start) ? "flac" : null;
         if (header.StartsWith("OggS"u8) && HasEndPage(stream)) return "ogg";
         if (header.StartsWith("RIFF"u8) && header[8..].StartsWith("WAVE"u8) &&
             BinaryPrimitives.ReadUInt32LittleEndian(header[4..]) <= stream.Length - start - 8) return "wav";
-        if (header[4..].StartsWith("ftyp"u8)) return "m4a";
-        if (header[0] == 0xff && (header[1] & 0xe6) == 0xe2) return "mp3";
+        if (header[4..].StartsWith("ftyp"u8)) return AudioPayload.HasMediaData(stream, start) ? "m4a" : null;
+        if ((start != 0 || header[0] == 0xff) && AudioPayload.FindMp3Frames(stream, ref start)) return "mp3";
         return null;
     }
 
@@ -111,7 +122,9 @@ internal static class AudioProbe
         var flags = info[7];
         if ((flags & 1) == 0) return properties.Duration;
         var frames = BinaryPrimitives.ReadUInt32BigEndian(info[8..]);
-        if ((flags & 2) != 0 && BinaryPrimitives.ReadUInt32BigEndian(info[12..]) > stream.Length - start)
+        // Legacy encoders may round the Info byte count up by a fraction of a frame.
+        if ((flags & 2) != 0 &&
+            BinaryPrimitives.ReadUInt32BigEndian(info[12..]) - (stream.Length - start) >= mp3.AudioFrameLength)
             return TimeSpan.Zero;
         var samples = frames * (mpeg1 ? 1152L : 576L);
         var offset = 12 + ((flags & 2) != 0 ? 4 : 0) + ((flags & 4) != 0 ? 100 : 0) + ((flags & 8) != 0 ? 4 : 0);

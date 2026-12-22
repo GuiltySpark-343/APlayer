@@ -19,10 +19,14 @@ internal static class WindowsFiles
     private const uint Write = 0x40000000;
     private const uint Delete = 0x00010000;
     private const uint ReadAttributes = 0x80;
+    private const uint ListDirectory = 0x01;
 
     internal static SafeFileHandle OpenDirectory(string path)
     {
-        var handle = Open(path, ReadAttributes, FileShare.ReadWrite, FileMode.Open, BackupSemantics);
+        // Attributes-only opens do not participate in Windows share checks. Require
+        // list access to pin even an empty directory. Sharing writes lets other
+        // applications and our final rename create children, but not move this directory.
+        var handle = Open(path, ReadAttributes | ListDirectory, FileShare.ReadWrite, FileMode.Open, BackupSemantics);
         try
         {
             if (!File.GetAttributes(handle).HasFlag(FileAttributes.Directory))

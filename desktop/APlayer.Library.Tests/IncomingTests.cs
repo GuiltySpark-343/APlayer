@@ -4,6 +4,50 @@ namespace APlayer.Library.Tests;
 
 public sealed class IncomingTests : TestFolder
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmptyLeasedDirectoryCannotBeReplacedBeforeAnyChildExists(bool nested)
+    {
+        var library = Directory.CreateDirectory(Path.Combine(Root, "library")).FullName;
+        var empty = nested ? Directory.CreateDirectory(Path.Combine(library, "album")).FullName : library;
+        var moved = Path.Combine(Root, "moved");
+        using (var lease = DirectoryLease.Open(library))
+        {
+            if (nested) lease.Enter(library, empty);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(empty));
+            Assert.ThrowsAny<IOException>(() => Directory.Move(empty, moved));
+            Assert.True(Directory.Exists(empty));
+            // Independent operations in a common parent must continue to work.
+            var sibling = Directory.CreateDirectory(Path.Combine(Root, "other")).FullName;
+            Directory.Move(sibling, Path.Combine(Root, "renamed"));
+        }
+        Directory.Move(empty, moved);
+        Assert.True(Directory.Exists(moved));
+    }
+
+    [Theory]
+    [InlineData("flac", 0)]
+    [InlineData("flac", 256)]
+    [InlineData("m4a", 0)]
+    public async Task MetadataWithoutMediaPayloadCannotBeReceivedOrPublished(string format, int padding)
+    {
+        var original = Tone(format);
+        // This fixture's FLAC metadata ends at 0x2094. The M4A mdat occupies
+        // bytes [36, 2824), before the moov atom that contains the album tags.
+        byte[] metadata = format == "flac" ? [.. original[..0x2094], .. new byte[padding]] :
+            [.. original[..36], 0, 0, 0, 8, .. "mdat"u8.ToArray(), .. original[2824..]];
+        var relativePath = "empty." + format;
+        var store = new IncomingStore(Root);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            store.ReceiveAsync(Item(relativePath, metadata), new MemoryStream(metadata)));
+        Assert.Empty(Directory.GetFiles(Root));
+        Save(relativePath, metadata);
+        var manifest = await new MusicCatalog(Root).ScanAsync();
+        Assert.Empty(manifest.Files);
+        Assert.Equal(new ScanIssue(relativePath, "invalid_audio"), Assert.Single(manifest.Issues));
+    }
+
     [Fact]
     public async Task UploadPinsAncestorsUntilCancellationAndCleanup()
     {
@@ -198,10 +242,16 @@ public sealed class IncomingTests : TestFolder
         var item = Item("一首歌.wav", bytes);
         using var input = new PausedStream(bytes);
         var first = new IncomingStore(Root).ReceiveAsync(item, input);
-        await input.Paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await new IncomingStore(Root).ReceiveAsync(Item(item.RelativePath, other), new MemoryStream(other));
-        input.Resume.SetResult();
-        await Assert.ThrowsAsync<IOException>(() => first);
+        try
+        {
+            await input.Paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await new IncomingStore(Root).ReceiveAsync(Item(item.RelativePath, other), new MemoryStream(other));
+        }
+        finally
+        {
+            input.Resume.SetResult();
+            await Assert.ThrowsAsync<IOException>(() => first);
+        }
         var path = Assert.Single(Directory.GetFiles(Root));
         Assert.Equal(other, File.ReadAllBytes(path));
         Assert.Throws<IOException>(() => new IncomingStore(Root).Validate(item));
