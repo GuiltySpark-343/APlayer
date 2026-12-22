@@ -2,22 +2,26 @@ using System.Security.Cryptography;
 
 namespace APlayer.Library;
 
-public sealed class IncomingStore(string root)
+public sealed class IncomingStore
 {
-    private readonly string directory = LibraryPath.Root(root);
+    private readonly LibraryRoot root;
+
+    public IncomingStore(string root) : this(new LibraryRoot(root)) { }
+
+    internal IncomingStore(LibraryRoot root) => this.root = root;
 
     public void Validate(IncomingFile item)
     {
         var destination = Destination(item);
-        using var lease = DirectoryLease.Open(directory);
-        if (lease.Enter(directory, Path.GetDirectoryName(destination)!, allowMissing: true))
+        using var lease = root.Open();
+        if (lease.Enter(root.Path, Path.GetDirectoryName(destination)!, allowMissing: true))
             EnsureAbsent(destination);
     }
 
     private string Destination(IncomingFile item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        var path = LibraryPath.Resolve(directory, item.RelativePath);
+        var path = LibraryPath.Resolve(root.Path, item.RelativePath);
         var extension = Path.GetExtension(path).ToLowerInvariant();
         if (!AudioProbe.Supported(extension) ||
             item.Size <= 0 || item.Size > (extension == ".lrc" ? 4L << 20 : 4L << 30) ||
@@ -37,14 +41,18 @@ public sealed class IncomingStore(string root)
         catch (FileNotFoundException) { }
     }
 
-    public async Task ReceiveAsync(IncomingFile item, Stream input, CancellationToken cancellationToken = default)
+    public Task ReceiveAsync(IncomingFile item, Stream input, CancellationToken cancellationToken = default) =>
+        ReceiveAsync(item, input, null, cancellationToken);
+
+    internal async Task ReceiveAsync(IncomingFile item, Stream input,
+        Func<CancellationToken, Task<IDisposable?>>? beforePublish, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(input);
         var target = Destination(item);
         var parent = Path.GetDirectoryName(target)!;
-        using var lease = DirectoryLease.Open(directory);
-        lease.Enter(directory, parent, create: true);
+        using var lease = root.Open();
+        lease.Enter(root.Path, parent, create: true);
         EnsureAbsent(target);
         var staging = Path.Combine(parent, $".aplayer-{Guid.NewGuid():N}.part");
         await using var temp = WindowsFiles.CreateTemporary(staging);
@@ -59,6 +67,8 @@ public sealed class IncomingStore(string root)
             if (extension == ".lrc" ? !AudioProbe.IsLyrics(temp) : AudioProbe.Read(temp)?.Format != extension[1..])
                 throw new InvalidDataException("Content does not match the declared file type.");
             cancellationToken.ThrowIfCancellationRequested();
+            // A checked companion file must stay open until the rename has completed.
+            using var guard = beforePublish == null ? null : await beforePublish(cancellationToken);
             await WindowsFiles.PublishAsync(temp, target, cancellationToken);
         }
         catch

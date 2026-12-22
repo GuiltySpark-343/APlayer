@@ -5,7 +5,7 @@ namespace APlayer.Library;
 
 public sealed class MusicCatalog(string root)
 {
-    private readonly string directory = LibraryPath.Root(root);
+    internal LibraryRoot Root { get; } = new(root);
     private readonly SemaphoreSlim scanLock = new(1);
     private Dictionary<string, Entry> cache = new(StringComparer.Ordinal);
 
@@ -33,16 +33,16 @@ public sealed class MusicCatalog(string root)
         var next = new Dictionary<string, Entry>(StringComparer.Ordinal);
         var issues = new List<ScanIssue>();
         var pending = new Stack<string>();
-        pending.Push(directory);
+        pending.Push(Root.Path);
         var complete = true;
-        using var rootLease = DirectoryLease.Open(directory, protectRoot: false);
+        using var rootLease = Root.Open(protectRoot: false);
         while (pending.TryPop(out var folder))
         {
             token.ThrowIfCancellationRequested();
-            using var lease = DirectoryLease.Open(directory);
+            using var lease = Root.Open();
             try
             {
-                lease.Enter(directory, folder);
+                lease.Enter(Root.Path, folder);
                 foreach (var node in new DirectoryInfo(folder).EnumerateFileSystemInfos())
                 {
                     token.ThrowIfCancellationRequested();
@@ -115,7 +115,7 @@ public sealed class MusicCatalog(string root)
         return new(version, DateTimeOffset.UtcNow, complete, files.AsReadOnly(), issues.AsReadOnly());
     }
 
-    private string Relative(string path) => Path.GetRelativePath(directory, path).Replace('\\', '/');
+    private string Relative(string path) => Path.GetRelativePath(Root.Path, path).Replace('\\', '/');
     private static string Stem(string relative) => relative[..relative.LastIndexOf('.')];
 
     private async Task<Entry> InspectAsync(string path, string relative, string extension, CancellationToken token)
@@ -145,11 +145,11 @@ public sealed class MusicCatalog(string root)
         ArgumentNullException.ThrowIfNull(item);
         try
         {
-            var path = LibraryPath.Resolve(directory, item.RelativePath);
+            var path = LibraryPath.Resolve(Root.Path, item.RelativePath);
             if (item.Id != Id(item.RelativePath) || !AudioProbe.Supported(Path.GetExtension(path).ToLowerInvariant()))
                 throw new IOException("Invalid library identity.");
-            using var lease = DirectoryLease.Open(directory);
-            lease.Enter(directory, Path.GetDirectoryName(path)!);
+            using var lease = Root.Open();
+            lease.Enter(Root.Path, Path.GetDirectoryName(path)!);
             var stream = WindowsFiles.OpenRead(path);
             try
             {

@@ -48,8 +48,8 @@ public sealed partial class SyncServer : IAsyncDisposable
         _options = options;
         _binding = NetworkBinding.Select(NetworkBinding.Available(), options.Address);
         _catalog = new MusicCatalog(options.LibraryPath);
-        _identity = new Identity(options, clock);
-        _gate = new MergeGate(options, LibraryId, clock);
+        _identity = new Identity(options, clock, _catalog.Root);
+        _gate = new MergeGate(options, LibraryId, clock, _catalog);
     }
 
     public static async Task<SyncServer> StartAsync(SyncOptions options, CancellationToken cancellationToken = default,

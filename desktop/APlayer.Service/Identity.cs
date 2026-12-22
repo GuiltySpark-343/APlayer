@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using APlayer.Library;
 
 namespace APlayer.Service;
 
@@ -30,11 +31,14 @@ internal sealed class Identity : IDisposable
         get { lock (_gate) return _state.Devices.Select(x => x.Info).ToArray(); }
     }
 
-    public Identity(SyncOptions options, TimeProvider clock)
+    public Identity(SyncOptions options, TimeProvider clock, LibraryRoot? library = null)
     {
         _clock = clock;
-        // Do not share grants when the operator switches to a different folder.
-        var key = SHA256.HashData(Encoding.UTF8.GetBytes(options.LibraryPath.ToUpperInvariant()));
+        // A path-only identity cannot prove the previous pairing was for this
+        // volume and directory. Never inherit its certificate or device grants.
+        var root = library ?? new LibraryRoot(options.LibraryPath);
+        using var lease = root.Open(protectRoot: false);
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes($"{root.Path.ToUpperInvariant()}\0{lease.RootId}"));
         var directory = Path.Combine(options.StateDirectory, Convert.ToHexStringLower(key));
         Directory.CreateDirectory(directory);
         if (File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint))

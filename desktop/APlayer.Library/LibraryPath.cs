@@ -41,12 +41,30 @@ internal static class LibraryPath
     }
 }
 
+// Bind on the first successful open. Scans, downloads and uploads share the
+// binding but keep no directory handles open between operations.
+internal sealed class LibraryRoot(string root)
+{
+    internal string Path { get; } = LibraryPath.Root(root);
+    private string? identity;
+
+    internal DirectoryLease Open(bool protectRoot = true)
+    {
+        var lease = DirectoryLease.Open(Path, protectRoot);
+        var expected = Interlocked.CompareExchange(ref identity, lease.RootId, null);
+        if (expected == null || expected == lease.RootId) return lease;
+        lease.Dispose();
+        throw new DirectoryNotFoundException("The selected library has been replaced.");
+    }
+}
+
 // Keep every ancestor open without delete sharing so a validated directory cannot be
 // renamed and replaced by a junction while a file beneath it is being used.
 internal sealed class DirectoryLease : IDisposable
 {
     private readonly Stack<SafeFileHandle> handles = [];
     private SafeFileHandle? guard;
+    internal string RootId { get; private set; } = null!;
 
     internal static DirectoryLease Open(string root, bool protectRoot = true)
     {
@@ -59,6 +77,7 @@ internal sealed class DirectoryLease : IDisposable
             foreach (var path in ancestors)
                 lease.handles.Push(WindowsFiles.OpenDirectory(path));
             if (protectRoot) lease.Guard(root);
+            lease.RootId = WindowsFiles.DirectoryId(lease.handles.Peek());
             return lease;
         }
         catch

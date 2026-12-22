@@ -74,11 +74,20 @@ internal static class WindowsFiles
     private static string ExtendedPath(string path) =>
         path.StartsWith(@"\\?\") ? path : path.StartsWith(@"\\") ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
 
+    internal static string DirectoryId(SafeFileHandle handle)
+    {
+        // FileIdInfo retains the full 128-bit identifier, including on ReFS.
+        if (!GetFileInformationByHandleEx(handle, 18, out FileIdInfo id, Marshal.SizeOf<FileIdInfo>()))
+            throw FileError("Unable to identify the library volume and directory.");
+        if (id.Low == 0 && id.High == 0) throw new IOException("Missing library directory ID.");
+        return $"{id.Volume:X16}:{id.High:X16}{id.Low:X16}";
+    }
+
     internal static FileStamp Stamp(FileStream stream)
     {
         var handle = stream.SafeFileHandle;
         if (!GetFileInformationByHandle(handle, out var info) ||
-            !GetFileInformationByHandleEx(handle, 0, out var basic, Marshal.SizeOf<BasicInfo>()))
+            !GetFileInformationByHandleEx(handle, 0, out BasicInfo basic, Marshal.SizeOf<BasicInfo>()))
             throw FileError("Unable to inspect a library file.");
         if (info.LinkCount > 1)
             throw new UnauthorizedAccessException("Hard links are not allowed.");
@@ -120,6 +129,12 @@ internal static class WindowsFiles
         new(message, new Win32Exception(Marshal.GetLastPInvokeError()));
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct FileIdInfo
+    {
+        public ulong Volume, Low, High;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct BasicInfo
     {
         public long Created, Accessed, Written, Changed;
@@ -143,6 +158,9 @@ internal static class WindowsFiles
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int type, out BasicInfo info, int length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int type, out FileIdInfo info, int length);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int type, byte[] info, int length);

@@ -9,6 +9,8 @@ internal sealed class MergeGate : IDisposable
     private readonly SyncOptions _options;
     private readonly string _libraryId;
     private readonly TimeProvider _clock;
+    private readonly MusicCatalog _catalog;
+    private readonly IncomingStore _store;
     private Grant? _grant;
 
     private sealed class Grant(string deviceId, DateTimeOffset expiresAt, TimeProvider clock) : IDisposable
@@ -19,9 +21,17 @@ internal sealed class MergeGate : IDisposable
         public string Id { get; } = Guid.NewGuid().ToString("N");
         public IncomingFile[]? Files { get; set; }
         public HashSet<int> Completed { get; } = [];
-        public HashSet<string> AvailableSongs { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, (string Path, string Digest)> AvailableSongs { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool Writing { get; set; }
         public ImportReceipt Receipt => new(Id, ExpiresAt, Completed.Order().ToArray(), Files!.Length);
+
+        public void RememberSong(string path, string digest)
+        {
+            // Match MusicCatalog's first ordinal path for multiple formats with one stem.
+            var stem = Stem(path);
+            if (!AvailableSongs.TryGetValue(stem, out var prior) || string.CompareOrdinal(path, prior.Path) < 0)
+                AvailableSongs[stem] = (path, digest);
+        }
 
         public void Dispose()
         {
@@ -30,11 +40,13 @@ internal sealed class MergeGate : IDisposable
         }
     }
 
-    public MergeGate(SyncOptions options, string libraryId, TimeProvider clock)
+    public MergeGate(SyncOptions options, string libraryId, TimeProvider clock, MusicCatalog? catalog = null)
     {
         _options = options;
         _libraryId = libraryId;
         _clock = clock;
+        _catalog = catalog ?? new MusicCatalog(options.LibraryPath);
+        _store = new IncomingStore(_catalog.Root);
     }
 
     private Grant? Current
@@ -114,7 +126,7 @@ internal sealed class MergeGate : IDisposable
             // Once the phone confirms a fixed list, allow time for the first full library transfer.
             _grant = new Grant(deviceId, _clock.GetUtcNow().AddHours(2), _clock) { Files = request.Files };
             foreach (var song in library.Files.Where(f => f.Kind == "audio"))
-                _grant.AvailableSongs.Add(Stem(song.RelativePath));
+                _grant.RememberSong(song.RelativePath, song.Sha256);
             original.Dispose();
             return _grant.Receipt;
         }
@@ -122,7 +134,6 @@ internal sealed class MergeGate : IDisposable
 
     private void ValidateBatch(IncomingFile[] files, LibraryManifest library)
     {
-        var store = new IncomingStore(_options.LibraryPath);
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var audio = library.Files.Where(f => f.Kind == "audio").ToArray();
         var content = audio.Select(f => f.Sha256).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -133,7 +144,7 @@ internal sealed class MergeGate : IDisposable
         {
             if (file is null || string.IsNullOrWhiteSpace(file.RelativePath) || string.IsNullOrEmpty(file.Sha256))
                 throw new SyncFault(400, "invalid_file");
-            store.Validate(file);
+            _store.Validate(file);
             if (!paths.Add(file.RelativePath)) throw new SyncFault(409, "duplicate_destination");
             if (!Lyric(file))
             {
@@ -192,7 +203,7 @@ internal sealed class MergeGate : IDisposable
             if (g.Completed.Contains(index)) throw new SyncFault(409, "already_received");
             target = g.Files[index];
             if (!length.HasValue || length.Value != target.Size) throw new SyncFault(400, "length_mismatch");
-            if (Lyric(target) && !g.AvailableSongs.Contains(Stem(target.RelativePath)))
+            if (Lyric(target) && !g.AvailableSongs.ContainsKey(Stem(target.RelativePath)))
                 throw new SyncFault(409, "send_audio_first");
             pending = CancellationTokenSource.CreateLinkedTokenSource(g.Lifetime.Token, cancellationToken);
             g.Writing = true;
@@ -200,12 +211,11 @@ internal sealed class MergeGate : IDisposable
 
         try
         {
-            var store = new IncomingStore(_options.LibraryPath);
-            await store.ReceiveAsync(target, body, pending.Token);
+            await _store.ReceiveAsync(target, body, token => CheckPublication(g, target, token), pending.Token);
             lock (_gate)
             {
                 g.Completed.Add(index);
-                if (!Lyric(target)) g.AvailableSongs.Add(Stem(target.RelativePath));
+                if (!Lyric(target)) g.RememberSong(target.RelativePath, target.Sha256);
                 var receipt = g.Receipt;
                 if (_grant == g && receipt.Completed.Length == receipt.Total) Stop();
                 return receipt;
@@ -215,6 +225,36 @@ internal sealed class MergeGate : IDisposable
         {
             pending.Dispose();
             lock (_gate) g.Writing = false;
+        }
+    }
+
+    private async Task<IDisposable?> CheckPublication(Grant grant, IncomingFile target, CancellationToken token)
+    {
+        try
+        {
+            // Queue a fresh pass on the same cache. A coalesced refresh may have
+            // inspected the relevant directory before this upload even began.
+            var snapshot = await _catalog.ScanAsync(token);
+            if (!snapshot.Complete) throw new SyncFault(409, "check_library_again");
+            var songs = snapshot.Files.Where(f => f.Kind == "audio");
+            if (!Lyric(target))
+            {
+                if (songs.Any(f => f.Sha256.Equals(target.Sha256, StringComparison.OrdinalIgnoreCase)))
+                    throw new SyncFault(409, "check_library_again");
+                return null;
+            }
+
+            var stem = Stem(target.RelativePath);
+            var expected = grant.AvailableSongs[stem];
+            var song = songs.FirstOrDefault(f => Stem(f.RelativePath).Equals(stem, StringComparison.OrdinalIgnoreCase));
+            if (song == null || song.RelativePath != expected.Path ||
+                !song.Sha256.Equals(expected.Digest, StringComparison.OrdinalIgnoreCase))
+                throw new SyncFault(409, "check_library_again");
+            return await _catalog.OpenReadAsync(song, token);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new SyncFault(409, "check_library_again");
         }
     }
 
