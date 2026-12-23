@@ -201,6 +201,10 @@ android {
         schemaDirectory("$projectDir/schemas")
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     applicationVariants.all {
         val variant = this
         variant.outputs.all {
@@ -266,6 +270,7 @@ dependencies {
         exclude(group = "xpp3", module = "xpp3")
     }
     implementation(libs.timber)
+    implementation("com.google.zxing:core:3.5.3")
     implementation(libs.tinypinyin)
 
     debugImplementation(libs.leakcanary)
@@ -286,6 +291,8 @@ dependencies {
     implementation(libs.androidx.material3)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.nav)
     implementation(libs.androidx.hilt.navi.compose)

@@ -104,6 +104,11 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
     for (entry in listing) {
       coroutineContext.ensureActive()
       val path = entry.path
+      // Android creates this cache under Music even on a completely clean library.
+      if (entry.directory && path.substringAfterLast('/').equals(".thumbnails", true)) {
+        blocked += path
+        continue
+      }
       if (entry.directory) pending.add(path) else occupied += path
       val row = indexed[path]
       val hidden = excludedFolder || path.substringAfterLast('/').startsWith('.') ||

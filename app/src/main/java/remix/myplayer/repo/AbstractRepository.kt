@@ -21,7 +21,8 @@ abstract class AbstractRepository(private val settingPrefs: SettingPrefs) {
       } else {
         ""
       }
-      val baseSelection = " _data != '' AND " + Audio.Media.SIZE + " > " + settingPrefs.scanSize + filterNonMusic
+      val size = settingPrefs.syncMedia.sizeFilter(settingPrefs.scanSize)
+      val baseSelection = " _data != '' AND " + size + filterNonMusic
       if (deleteIds.isEmpty() && blacklist.isEmpty()) {
         return baseSelection
       }

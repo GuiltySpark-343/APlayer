@@ -18,6 +18,7 @@ import remix.myplayer.helper.EQHelper
 import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.RouteAbout
 import remix.myplayer.ui.nav.RouteAnnualReportStory
+import remix.myplayer.ui.nav.RouteLibrarySync
 import remix.myplayer.ui.nav.RouteSongTags
 import remix.myplayer.ui.nav.RouteEq
 import remix.myplayer.ui.nav.RouteSettingDetail
@@ -83,6 +84,10 @@ fun SettingScreen() {
 
         ArrowPreference(R.string.song_tags) {
           nav.navigate(RouteSongTags)
+        }
+
+        ArrowPreference(R.string.sync_library) {
+          nav.navigate(RouteLibrarySync) { launchSingleTop = true }
         }
 
         SettingCategory.entries.forEach { category ->

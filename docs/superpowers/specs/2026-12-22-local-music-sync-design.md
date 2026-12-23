@@ -1,6 +1,6 @@
 # APlayer 局域网曲库同步设计
 
-2026-12-22 · [Windows 电脑端已实现](../../../desktop/README.md) · [接口协议](../../../desktop/PROTOCOL.md) · Android 端尚未接入
+2026-12-22 · [Windows 电脑端](../../../desktop/README.md) · [接口协议](../../../desktop/PROTOCOL.md) · [Android 使用说明](../../android-library-sync.md)
 
 **第一次看数量，确认后双向补齐。以后以电脑为准，手机点一次「同步」就能听新歌。** 电脑上运行一个局域网服务，APlayer 在同一 Wi-Fi 下主动连接。歌曲保存在手机本地，离开电脑后仍能播放。
 
@@ -158,7 +158,7 @@ APlayer 可用 [Android 网络服务发现](https://developer.android.com/develo
 
 ## 8. 验收场景
 
-开发时先用两份独立的测试目录和模拟播放记录。下列是预期行为，尚未做手机实测。
+下列是验收目标。开发验证使用隔离目录和模拟器，实际通过的场景见 [Android 使用说明](../../android-library-sync.md#开发验证)，尚未在实体手机上验证。
 
 | 场景 | 通过条件 |
 | --- | --- |

@@ -6,6 +6,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import remix.myplayer.data.model.audio.Song
 import remix.myplayer.data.model.misc.LyricOrder
 import remix.myplayer.lyric.LrcParser
+import remix.myplayer.sync.SyncMedia
 import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
@@ -20,8 +21,18 @@ class LocalFileProvider @Inject constructor(
   override val id = LyricOrder.Local.toString()
 
   override val displayName = context.getString(LyricOrder.Local.stringRes)
+  private val syncMedia by lazy { SyncMedia(context) }
 
   override suspend fun getLyrics(song: Song): LyricsResult {
+    if (song.isLocal()) {
+      // The persisted tree URI can read an exact sibling LRC even under scoped storage.
+      syncMedia.lyrics(song.data)?.let { return LyricsResult(LrcParser.parse(it), id) }
+      val sibling = File(song.data.substringBeforeLast('.') + SUFFIX_LYRIC)
+      if (sibling.isFile && sibling.canRead() && sibling.length() in 1L..4L * 1024 * 1024) {
+        val bytes = runCatching { sibling.readBytes() }.getOrNull()
+        if (bytes != null) return LyricsResult(LrcParser.parse(bytes), id)
+      }
+    }
     val path = getLocalLyricPath(song)
     if (path.isNotEmpty()) {
       return LyricsResult(LrcParser.parse(File(path).readBytes()), id)

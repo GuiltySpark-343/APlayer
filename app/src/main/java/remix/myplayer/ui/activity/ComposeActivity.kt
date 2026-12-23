@@ -29,6 +29,8 @@ import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.PendingRoute
 import remix.myplayer.ui.nav.RouteAnnualReport
 import remix.myplayer.ui.nav.RouteAnnualReportStory
+import remix.myplayer.ui.nav.RouteLibrarySync
+import remix.myplayer.sync.OPEN_LIBRARY_SYNC
 import remix.myplayer.ui.nav.RouteSongTags
 import remix.myplayer.ui.nav.RouteTagFilter
 import remix.myplayer.ui.nav.annualReportDeepLink
@@ -123,6 +125,11 @@ class ComposeActivity : BaseMusicActivity() {
   }
 
   private fun handleIntent() {
+    if (intent?.action == OPEN_LIBRARY_SYNC) {
+      intent = Intent()
+      PendingRoute.request(RouteLibrarySync)
+      return
+    }
     intent?.data?.let {
       when {
         // 报告页：只登记路由请求，由 AppNav 消费（NavController 在 composition 内）

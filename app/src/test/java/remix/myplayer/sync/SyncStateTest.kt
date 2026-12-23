@@ -5,9 +5,8 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
-import remix.myplayer.ReportTest
 
-class SyncStateTest : ReportTest() {
+class SyncStateTest : SyncAndroidTest() {
   private val context get() = RuntimeEnvironment.getApplication()
   private val box = object : SecretBox {
     override fun seal(secret: String) = secret.reversed().toByteArray()

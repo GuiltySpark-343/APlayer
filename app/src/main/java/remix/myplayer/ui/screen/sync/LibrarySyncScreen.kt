@@ -1,0 +1,270 @@
+package remix.myplayer.ui.screen.sync
+
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import remix.myplayer.R
+import remix.myplayer.data.model.audio.PlayEventSource
+import remix.myplayer.data.model.audio.Song
+import remix.myplayer.service.Command
+import remix.myplayer.service.MusicService
+import remix.myplayer.sync.SyncController
+import remix.myplayer.sync.SyncMode
+import remix.myplayer.sync.SyncUi
+import remix.myplayer.sync.SyncViewModel
+import remix.myplayer.sync.musicPermission
+import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.widget.common.CommonAppBar
+import remix.myplayer.util.MusicUtil
+import remix.myplayer.util.Util
+import remix.myplayer.viewmodel.libraryViewModel
+
+internal enum class Sheet { DETAILS, ADDITIONS, RESTORE }
+
+// Only a tap on an indexed track initiates playback. Importing it never starts the player.
+internal fun playAdditionIntent(song: Song) = MusicUtil.makeCmdIntent(Command.PLAY_TEMP)
+  .putExtra(MusicService.EXTRA_PLAY_EVENT_SOURCE, PlayEventSource.LIBRARY_CLICK.value)
+  .putExtra(MusicService.EXTRA_SONG, song)
+
+@Composable
+internal fun LibrarySyncScreen(automatic: Boolean) {
+  val controller = hiltViewModel<SyncViewModel>().sync
+  val ui by controller.ui.collectAsStateWithLifecycle()
+  val library = libraryViewModel
+  var entered by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(Unit) {
+    if (!entered || !ui.loaded) controller.enter(automatic && !entered)
+    entered = true
+  }
+  LaunchedEffect(ui.revision) {
+    if (ui.revision > 0) library.fetchMedia()
+  }
+
+  val theme = LocalTheme.current
+  val base = if (theme.isLight) lightColorScheme() else darkColorScheme()
+  val tint = theme.primary
+  // Keep the chosen hue legible on both the white sheet and the tinted result card.
+  val ink = remember(tint, theme.isLight) {
+    val light = theme.isLight
+    val target = if (light) Color.Black else Color.White
+    (0..20).asSequence().map { lerp(tint, target, it / 20f) }
+      .first { if (light) it.luminance() <= 0.14f else it.luminance() >= 0.35f }
+  }
+  MaterialTheme(colorScheme = base.copy(
+    primary = ink, onPrimary = if (theme.isLight) Color.White else Color.Black,
+    onSurface = theme.textPrimary, surface = if (theme.isLight) Color.White else Color(0xFF202124)
+  )) {
+    Scaffold(
+      topBar = { CommonAppBar(title = stringResource(R.string.sync_library), actions = emptyList()) },
+      containerColor = if (theme.isLight) Color(0xFFF3F5F6) else theme.mainBackground
+    ) { padding ->
+      SyncContent(ui, controller, Modifier.padding(padding))
+    }
+  }
+}
+
+@Composable
+private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifier) {
+  val context = LocalContext.current
+  val scroll = rememberScrollState()
+  var sheet by remember { mutableStateOf<Sheet?>(null) }
+  var confirm by remember { mutableStateOf<Confirm?>(null) }
+  var transferOnGrant by rememberSaveable { mutableStateOf(false) }
+  val media = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    if (granted) controller.check(transferOnGrant) else controller.fail("media_permission")
+  }
+  fun check(automatic: Boolean) {
+    if (ContextCompat.checkSelfPermission(context, musicPermission) == PackageManager.PERMISSION_GRANTED) {
+      controller.check(automatic)
+    } else {
+      transferOnGrant = automatic
+      media.launch(musicPermission)
+    }
+  }
+  val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    if (uri != null) controller.chooseFolder(uri)
+  }
+  fun folder() {
+    val initial = if (Build.VERSION.SDK_INT >= 26) {
+      ui.connection.tree?.let(Uri::parse)
+        ?: DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
+    } else null
+    pick.launch(initial)
+  }
+
+  LaunchedEffect(ui.busy, ui.error, ui.verify, ui.connection) { scroll.scrollTo(0) }
+  Column(
+    modifier = modifier.fillMaxWidth().imePadding().verticalScroll(scroll).padding(16.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
+  ) {
+    if (!ui.loaded || ui.busy) {
+      RunningPanel(ui, controller::cancel)
+      return@Column
+    }
+    if (ui.error != null) {
+      Panel(accent = true) {
+        Text(stringResource(messageFor(ui.error)), color = if (ui.error == "cancelled")
+          MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+        when (ui.error) {
+          "batch_changed" -> PrimaryAction(R.string.sync_batch_cancel) { confirm = Confirm.BATCH }
+          "media_permission" -> PrimaryAction(R.string.sync_grant) { check(false) }
+          "permission_denied", "invalid_tree", "blocked_path", "directory_error" ->
+            PrimaryAction(R.string.sync_folder_pick) { folder() }
+          "pair_lost", "certificate_mismatch", "library_changed" ->
+            PrimaryAction(R.string.sync_disconnect) { confirm = Confirm.DISCONNECT }
+        }
+      }
+    }
+
+    val computer = ui.connection.computer
+    when {
+      computer == null -> PairingPanel(ui, controller)
+      ui.preview != null -> {
+        ComparisonPanel(ui, controller, receiveOnly = { confirm = Confirm.RECEIVE }, show = { sheet = it })
+      }
+      else -> {
+        val history = ui.history
+        if (ui.result != null) {
+          ResultPanel(ui, controller) { sheet = it }
+        } else if (history.interrupted) {
+          Panel(accent = true) {
+            Heading(if (history.initialized) R.string.sync_interrupted else R.string.sync_first_interrupted)
+            Hint(stringResource(R.string.sync_interrupted_hint))
+            PrimaryAction(R.string.sync_retry) { check(ui.daily) }
+          }
+        }
+
+        if (ui.ready) {
+          Panel {
+            if (ui.result == null) {
+              Heading(if (ui.daily) R.string.sync_daily else R.string.sync_ready)
+              Hint(stringResource(if (ui.daily) R.string.sync_daily_hint else R.string.sync_ready_hint))
+            }
+            if (!history.interrupted) {
+              PrimaryAction(if (ui.daily) R.string.sync_go else R.string.sync_check_first) { check(ui.daily) }
+            }
+            if (ui.daily) OutlinedButton(onClick = { check(false) }, modifier = Modifier.fillMaxWidth()) {
+              Text(stringResource(R.string.sync_check_only))
+            }
+            if (ui.result == null && history.indexing.isNotEmpty()) {
+              Hint(stringResource(R.string.sync_waiting, history.indexing.size))
+              TextButton(onClick = controller::refreshIndex) { Text(stringResource(R.string.sync_refresh)) }
+            }
+          }
+        }
+        Panel {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.sync_primary), Modifier.weight(1f))
+            Hint(stringResource(R.string.sync_connected), Modifier.padding(start = 8.dp))
+          }
+          Hint(computer.endpoint.host)
+          Hint(computer.endpoint.address + ":" + computer.endpoint.port + " · " +
+            stringResource(R.string.sync_device, ui.deviceCode.orEmpty()))
+          HorizontalDivider()
+          Text(stringResource(R.string.sync_folder))
+          val tree = ui.connection.tree
+          if (tree == null) {
+            Hint(stringResource(R.string.sync_folder_guide))
+            PrimaryAction(R.string.sync_folder_pick) { folder() }
+          } else {
+            Text(folderName(tree), maxLines = 2, overflow = TextOverflow.Ellipsis,
+              color = MaterialTheme.colorScheme.primary)
+          }
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (tree != null) TextButton(onClick = { confirm = Confirm.FOLDER }) {
+              Text(stringResource(R.string.sync_folder_switch))
+            }
+            TextButton(onClick = { confirm = Confirm.DISCONNECT }) {
+              Text(stringResource(R.string.sync_disconnect))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  val plan = ui.preview?.plan ?: ui.result?.plan
+  when (sheet) {
+    Sheet.DETAILS -> if (plan != null) DetailSheet(plan, ui.preview != null, controller::selectVersions) {
+      sheet = null
+    }
+    Sheet.ADDITIONS -> AddedSheet(ui, close = { sheet = null }) { song ->
+      sheet = null
+      Util.sendLocalBroadcast(playAdditionIntent(song))
+    }
+    Sheet.RESTORE -> if (plan != null && ui.preview != null) {
+      RestoreSheet(plan, close = { sheet = null }) {
+        sheet = null
+        controller.confirm(SyncMode.RESTORE, it)
+      }
+    }
+    null -> Unit
+  }
+  confirm?.let { question ->
+    AlertDialog(
+      onDismissRequest = { confirm = null },
+      title = { Text(stringResource(question.title)) },
+      text = { Text(stringResource(question.description)) },
+      confirmButton = {
+        TextButton(onClick = {
+          confirm = null
+          when (question) {
+            Confirm.RECEIVE -> controller.confirm(SyncMode.RECEIVE)
+            Confirm.DISCONNECT -> controller.disconnect()
+            Confirm.FOLDER -> folder()
+            Confirm.BATCH -> controller.endBatch()
+          }
+        }) { Text(stringResource(question.title)) }
+      },
+      dismissButton = {
+        TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.sync_cancel)) }
+      }
+    )
+  }
+}
+
+private enum class Confirm(val title: Int, val description: Int) {
+  RECEIVE(R.string.sync_receive, R.string.sync_receive_body),
+  DISCONNECT(R.string.sync_disconnect, R.string.sync_disconnect_body),
+  FOLDER(R.string.sync_folder_switch, R.string.sync_folder_notice),
+  BATCH(R.string.sync_batch_cancel, R.string.sync_error_batch)
+}

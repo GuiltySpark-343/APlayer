@@ -15,9 +15,10 @@ internal class LanClientLoopback(context: SSLContext) {
   private val socket = context.serverSocketFactory.createServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
   val port = socket.localPort
   private var worker: Thread? = null
+  @Volatile private var workerFailure: Throwable? = null
 
   fun handle(path: String, reply: (Exchange) -> Unit) {
-    worker = thread(isDaemon = true) {
+    worker = thread(isDaemon = true, name = "APlayer-test-TLS") {
       while (!socket.isClosed) {
         try {
           socket.accept().use { connection ->
@@ -28,6 +29,9 @@ internal class LanClientLoopback(context: SSLContext) {
           }
         } catch (_: IOException) {
           // Deliberately failed handshakes, interrupted uploads and inspection have no full request.
+        } catch (failure: Throwable) {
+          workerFailure = failure
+          socket.close()
         }
       }
     }
@@ -36,6 +40,7 @@ internal class LanClientLoopback(context: SSLContext) {
   fun close() {
     socket.close()
     worker?.join(1_000)
+    workerFailure?.let { throw AssertionError("Loopback fixture stopped", it) }
   }
 
   class Exchange(private val socket: Socket) {

@@ -55,6 +55,7 @@ import remix.myplayer.ui.screen.SongChooserScreen
 import remix.myplayer.ui.screen.SupportScreen
 import remix.myplayer.ui.screen.TagEditScreen
 import remix.myplayer.ui.screen.report.AnnualReportScreen
+import remix.myplayer.ui.screen.sync.LibrarySyncScreen
 import remix.myplayer.ui.screen.report.ReportStoryScreen
 import remix.myplayer.ui.screen.tag.TagFilterScreen
 import remix.myplayer.ui.screen.tag.TagManagerScreen
@@ -89,6 +90,7 @@ const val RouteTagEditCrop = "tag_edit_crop"
 const val RouteEq = "eq"
 const val RouteSupport = "support"
 const val RouteAnnualReport = "annual_report"
+const val RouteLibrarySync = "library_sync"
 const val RouteAnnualReportStory = "annual_report_story"
 const val RouteSongTags = "song_tags"
 const val RouteTagFilter = "tag_filter"
@@ -121,7 +123,9 @@ fun AppNav() {
   LaunchedEffect(pendingRoute) {
     pendingRoute?.let {
       PendingRoute.consume()
-      nav.navigate(it)
+      if (it != RouteLibrarySync || nav.currentDestination?.route?.substringBefore('?') != RouteLibrarySync) {
+        nav.navigate(it)
+      }
     }
   }
 
@@ -288,6 +292,13 @@ fun AppNav() {
 
             normalAnimatedScreen(RouteSupport) {
               SupportScreen()
+            }
+
+            normalAnimatedScreen(
+              "$RouteLibrarySync?start={start}",
+              arguments = listOf(navArgument("start") { type = NavType.BoolType; defaultValue = false })
+            ) { entry ->
+              LibrarySyncScreen(automatic = entry.arguments?.getBoolean("start") == true)
             }
 
             normalAnimatedScreen(RouteAnnualReport) {

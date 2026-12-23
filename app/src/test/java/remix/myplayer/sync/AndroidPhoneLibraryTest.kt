@@ -1,7 +1,6 @@
 package remix.myplayer.sync
 
 import android.Manifest
-import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
@@ -21,13 +20,9 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowStatFs
 import remix.myplayer.data.prefs.SettingPrefs
 import remix.myplayer.sync.storage.AUTHORITY
@@ -35,19 +30,9 @@ import remix.myplayer.sync.storage.TestDocuments
 import remix.myplayer.sync.storage.TestFileIdentity
 import remix.myplayer.sync.storage.TestMedia
 import remix.myplayer.sync.storage.register
-import remix.myplayer.ui.appwidgets.BaseAppwidget
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class,
-  shadows = [AndroidPhoneLibraryTest.WidgetShadow::class, TestFileIdentity::class])
-class AndroidPhoneLibraryTest {
-  @Implements(BaseAppwidget::class, isInAndroidSdk = false)
-  class WidgetShadow {
-    companion object {
-      @JvmStatic @Implementation fun __staticInitializer__() = Unit
-    }
-  }
-
+@Config(shadows = [TestFileIdentity::class])
+class AndroidPhoneLibraryTest : SyncAndroidTest() {
   @get:Rule val temp = TemporaryFolder()
   private val app get() = RuntimeEnvironment.getApplication()
   private lateinit var prefs: SettingPrefs
@@ -105,6 +90,18 @@ class AndroidPhoneLibraryTest {
     assertEquals(result, library.scan {})
     assertArrayEquals(tone, library.open(song).use { it.readBytes() })
     assertFailure("unsafe_path") { library.open(song.copy(id = "content://other/track")).close() }
+  }
+
+  @Test fun systemThumbnailsDoNotCountAsSkippedTracksOrBecomeTransferCandidates() = runBlocking {
+    installTree("Music")
+    docs.file(".thumbnails/.database_uuid").writeText("synthetic")
+    docs.file(".thumbnails/9.jpg").writeText("thumbnail")
+    docs.file("2027/新歌.flac").writeBytes(tone)
+    val result = library.scan {}
+    assertTrue(result.complete)
+    assertEquals(listOf("2027/新歌.flac"), result.files.map { it.relativePath })
+    assertTrue(".thumbnails" in result.blocked)
+    assertTrue(result.issues.isEmpty())
   }
 
   @Test fun reportsInaccessibleDirectoriesAndUnreadableFilesInsteadOfCountingThemAsDeleted() = runBlocking {
