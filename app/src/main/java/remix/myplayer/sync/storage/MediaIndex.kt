@@ -24,7 +24,9 @@ internal fun GrantedTree.media(path: String? = null): Map<String, Indexed> = sto
   val prefix = absolute("") + "/"
   val selection = if (path == null) "${Media.DATA} LIKE ?" else "${Media.DATA} = ?"
   val args = arrayOf(prefix + (path ?: "%"))
-  val records = mutableMapOf<String, Indexed>()
+  // MediaStore can lag a case-only file rename. Keep the more restrictive classification
+  // when two rows claim the same path. Indexing below still requires the exact path.
+  val records = sortedMapOf<String, Indexed>(String.CASE_INSENSITIVE_ORDER)
   resolver.query(Media.EXTERNAL_CONTENT_URI, fields, selection, args, null)?.use { cursor ->
     val col = fields.map { cursor.getColumnIndexOrThrow(it) }
     while (cursor.moveToNext()) {
@@ -36,14 +38,16 @@ internal fun GrantedTree.media(path: String? = null): Map<String, Indexed> = sto
         cursor.getString(col[3]).clean(), cursor.getString(col[4]).clean(), cursor.getString(col[5]).clean(),
         cursor.getLong(col[6]).takeIf { it > 0 }
       )
-      records[relative] = Indexed(cursor.getLong(col[1]), cursor.isNull(col[2]) || cursor.getInt(col[2]) != 0, tags)
+      val item = Indexed(cursor.getLong(col[1]), cursor.isNull(col[2]) || cursor.getInt(col[2]) != 0, tags)
+      val existing = records[relative]
+      if (existing == null || !item.music || (existing.music && excluded(item))) records[relative] = item
     }
   } ?: throw PhoneFailure("read_error")
   records
 }
 
 internal fun GrantedTree.excluded(indexed: Indexed?) = indexed != null &&
-  (indexed.id.toString() in settings.deleteIds || (!indexed.music && settings.filterNonMusic))
+  (indexed.id.toString() in settings.deleteIds || !indexed.music)
 
 /** Tag extraction is optional. Missing or malformed tags do not invalidate a verified audio payload. */
 internal fun readTags(fd: FileDescriptor): Tags? = try {
@@ -84,5 +88,8 @@ internal suspend fun GrantedTree.index(file: Published): Published {
     }
     indexed = media(path)[path]
   }
-  return file.copy(absolutePath = absolute, mediaId = indexed?.takeUnless { excluded(it) }?.id)
+  val visible = indexed?.takeUnless {
+    it.id.toString() in settings.deleteIds || (!it.music && settings.filterNonMusic)
+  }
+  return file.copy(absolutePath = absolute, mediaId = visible?.id)
 }

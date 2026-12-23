@@ -42,7 +42,7 @@ internal fun GrantedTree.read(uri: android.net.Uri): FileInputStream =
     resolver.openFileDescriptor(uri, "r") ?: throw PhoneFailure("read_error")
   )
 
-private suspend fun GrantedTree.inspect(entry: Entry, row: Indexed?): SyncFile {
+private suspend fun GrantedTree.inspect(entry: Entry, row: Indexed?, hashOnly: Boolean): SyncFile {
   val path = entry.path
   val document = uri(path)
   val id = document.toString()
@@ -56,7 +56,7 @@ private suspend fun GrantedTree.inspect(entry: Entry, row: Indexed?): SyncFile {
     val cached = before?.let { cache.get(id)?.takeIf { it.stamp == before && it.stamp.size == size } }
     val format = cached?.format ?: MusicProbe(input, size).format(lyrics) ?: throw PhoneFailure(invalid)
     val hash = cached?.sha256 ?: input.digest(size, coroutineContext)
-    val tags = cached?.tags ?: if (!lyrics && row?.tags?.artist == null) readTags(input.fd) else null
+    val tags = cached?.tags ?: if (!hashOnly && !lyrics && row?.tags?.artist == null) readTags(input.fd) else null
     if (before != null) {
       requireLocal(before == stamp(input.fd), "source_changed")
       cache.put(id, Verified(before, hash, format, tags))
@@ -64,6 +64,7 @@ private suspend fun GrantedTree.inspect(entry: Entry, row: Indexed?): SyncFile {
       requireLocal(entry == entry(path), "source_changed")
     }
     val target = if (format == path.extension()) path else path.substringBeforeLast('.') + "." + format
+    if (hashOnly) return@use SyncFile(id, path, target, "audio", format, size, hash)
     SyncFile(
       id, path, target, if (lyrics) "lyrics" else "audio", format, size, hash,
       row?.tags?.title ?: tags?.title, row?.tags?.artist ?: tags?.artist,
@@ -78,6 +79,7 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
   val candidates = mutableListOf<SyncFile>()
   val occupied = sortedSetOf<String>()
   val blocked = blockedPaths().toSortedSet()
+  val privateStems = mutableSetOf<String>()
   val issues = mutableListOf<RemoteIssue>()
   var complete = true
   var visited = 0
@@ -85,28 +87,40 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
   while (pending.isNotEmpty()) {
     coroutineContext.ensureActive()
     val folder = pending.removeLast()
+    var excludedFolder = blocked.any { folder.equals(it, true) || folder.startsWith("$it/", true) }
     val listing = try {
       children(folder)
     } catch (ex: PhoneFailure) {
-      complete = false
+      if (!excludedFolder) complete = false
       if (folder.isNotEmpty()) blocked += folder
       issues += RemoteIssue(folder, ex.reason)
       continue
     }
     if (listing.any { it.path.substringAfterLast('/').equals(".nomedia", true) }) {
       requireLocal(folder.isNotEmpty(), "blocked_path")
+      excludedFolder = true
       if (blocked.add(folder)) issues += RemoteIssue(folder, "blocked_path")
     }
-    val excludedFolder = blocked.any { folder == it || folder.startsWith("$it/") }
     for (entry in listing) {
       coroutineContext.ensureActive()
       val path = entry.path
       if (entry.directory) pending.add(path) else occupied += path
-      if (excludedFolder) continue
       val row = indexed[path]
+      val hidden = excludedFolder || path.substringAfterLast('/').startsWith('.') ||
+        blacklisted(path) || excluded(row)
+      if (hidden) {
+        if (!excludedFolder) {
+          blocked += path
+          issues += RemoteIssue(path, "blocked_path")
+        }
+        // A private song's content hash prevents the same bytes being restored at a different
+        // path. Never include its tags, lyrics, or a recording in transfer candidates.
+        if (entry.directory || path.extension() !in formats) continue
+        privateStems += path.substringBeforeLast('.').lowercase()
+        if (row?.music == false) continue
+      }
       val reason = when {
-        path.substringAfterLast('/').startsWith('.') || blacklisted(path) || excluded(row) -> "blocked_path"
-        !safePath(path) -> "unsafe_path"
+        !hidden && !safePath(path) -> "unsafe_path"
         entry.directory -> continue
         path.extension() in unsupported -> "unsupported_audio"
         path.extension() !in formats && path.extension() != "lrc" -> continue
@@ -118,11 +132,11 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
         continue
       }
       try {
-        val file = storageCall("read_error") { inspect(entry, row) }
+        val file = storageCall("read_error") { inspect(entry, row, hidden) }
         candidates += file
-        if (file.targetPath != file.relativePath) issues += RemoteIssue(path, "extension_mismatch")
+        if (!hidden && file.targetPath != file.relativePath) issues += RemoteIssue(path, "extension_mismatch")
       } catch (ex: PhoneFailure) {
-        if (ex.reason != "invalid_lyrics" && ex.reason != "invalid_audio") complete = false
+        if (!hidden && ex.reason != "invalid_lyrics" && ex.reason != "invalid_audio") complete = false
         blocked += path
         issues += RemoteIssue(path, ex.reason)
       }
@@ -130,13 +144,20 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
     }
   }
   val files = candidates.sortedBy { it.relativePath }
-  val audio = files.filter { it.kind == "audio" }.groupBy { it.relativePath.substringBeforeLast('.').lowercase() }
+  val audio = files.filter { it.kind == "audio" }
+    .groupBy { it.relativePath.substringBeforeLast('.').lowercase() }
   files.groupBy { it.targetPath.lowercase() }.values.filter { it.size > 1 }.forEach {
     issues += RemoteIssue(it.first().targetPath, "target_conflict")
   }
   val matched = files.mapNotNull { file ->
     if (file.kind != "lyrics") return@mapNotNull file
-    val songs = audio[file.relativePath.substringBeforeLast('.').lowercase()]
+    val stem = file.relativePath.substringBeforeLast('.').lowercase()
+    if (stem in privateStems) {
+      blocked += file.relativePath
+      issues += RemoteIssue(file.relativePath, "blocked_path")
+      return@mapNotNull null
+    }
+    val songs = audio[stem]
     if (songs?.size == 1) file.copy(audioId = songs.single().id) else {
       issues += RemoteIssue(file.relativePath, if (songs == null) "unmatched_lyrics" else "target_conflict")
       null

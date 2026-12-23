@@ -32,12 +32,14 @@ import org.robolectric.shadows.ShadowStatFs
 import remix.myplayer.data.prefs.SettingPrefs
 import remix.myplayer.sync.storage.AUTHORITY
 import remix.myplayer.sync.storage.TestDocuments
+import remix.myplayer.sync.storage.TestFileIdentity
 import remix.myplayer.sync.storage.TestMedia
 import remix.myplayer.sync.storage.register
 import remix.myplayer.ui.appwidgets.BaseAppwidget
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class, shadows = [AndroidPhoneLibraryTest.WidgetShadow::class])
+@Config(sdk = [34], application = Application::class,
+  shadows = [AndroidPhoneLibraryTest.WidgetShadow::class, TestFileIdentity::class])
 class AndroidPhoneLibraryTest {
   @Implements(BaseAppwidget::class, isInAndroidSdk = false)
   class WidgetShadow {
@@ -129,11 +131,12 @@ class AndroidPhoneLibraryTest {
     prefs.blacklist = setOf(docs.absolute + "/private/")
     val result = library.scan {}
     assertTrue(result.complete)
-    assertEquals(listOf("small.flac"), result.files.map { it.relativePath })
+    assertEquals((hidden - "voice.flac" + "small.flac").sorted(), result.files.map { it.relativePath })
+    assertTrue(result.files.all { it.kind == "audio" })
     assertTrue(result.occupied.containsAll(hidden))
     assertTrue(result.blocked.containsAll(listOf(".hidden", "skip", "hidden.flac", "voice.flac", "private")))
     prefs.filterNonMusic = false
-    assertEquals(listOf("small.flac", "voice.flac"), library.scan {}.files.map { it.relativePath })
+    assertEquals(result.files, library.scan {}.files)
   }
 
   @Test fun requiresLocalPersistedReadWriteGrantAndMediaAccess() {
@@ -300,12 +303,137 @@ class AndroidPhoneLibraryTest {
           output.write(tone, 0, 1024)
           output.close()
           replacement = docs.root.listFiles()!!.single()
-          check(replacement.delete())
-          replacement.writeText("not our temporary file")
+          docs.substitute(replacement, "not our temporary file".toByteArray())
           throw IOException("interrupted")
         }
       }
     }
     assertEquals("not our temporary file", replacement.readText())
+  }
+
+  @Test fun rejectsIdenticalReplacementDuringLastDirectoryWalkAndLeavesItAlone() {
+    val song = file("song.flac")
+    lateinit var replaced: File
+    assertFailure("source_changed") {
+      library.save(song, song.targetPath) { output ->
+        output.write(tone)
+        output.close()
+        docs.nextListing = {
+          replaced = docs.root.listFiles()!!.single()
+          docs.substitute(replaced, tone)
+        }
+      }
+    }
+    assertFalse(docs.file(song.targetPath).exists())
+    assertArrayEquals(tone, replaced.readBytes())
+  }
+
+  @Test fun interruptionCannotDeleteAnEmptyReplacement() {
+    val song = file("song.flac")
+    lateinit var replacement: File
+    assertThrows(IOException::class.java) {
+      runBlocking {
+        library.save(song, song.targetPath) {
+          replacement = docs.root.listFiles()!!.single()
+          docs.substitute(replacement, byteArrayOf())
+          throw IOException("cancelled")
+        }
+      }
+    }
+    assertTrue(replacement.isFile)
+  }
+
+  @Test fun noInodeMeansNoPublicationOrCleanup() {
+    docs.noIdentity = true
+    val song = file("song.flac")
+    assertFailure("source_changed") { library.save(song, song.targetPath) { it.write(tone) } }
+    assertFalse(docs.file(song.targetPath).exists())
+    assertEquals(1, docs.root.listFiles()!!.size)
+  }
+
+  @Test fun detectsProviderDisambiguationAndRollsBackOnlyItsNewFile() {
+    val song = file("song.flac")
+    val old = docs.file("other.flac").apply { writeText("original") }
+    docs.renamedTo = "song (1).flac"
+    assertFailure("target_conflict") { library.save(song, song.targetPath) { it.write(tone) } }
+    assertEquals(listOf(old), docs.root.listFiles()!!.toList())
+    assertEquals("original", old.readText())
+    for (atRelease in listOf(false, true)) {
+      installTree("Music/collection")
+      val keep = docs.file("other.flac").apply { writeText("keep") }
+      if (atRelease) media.normalizeOnRelease = "song (2).flac"
+      else media.normalizeOnRename = "song (1).flac"
+      assertFailure("target_conflict") { library.save(song, song.targetPath) { it.write(tone) } }
+      assertTrue(media.rows.isEmpty())
+      assertEquals(listOf(keep), docs.root.listFiles()!!.toList())
+      assertEquals("keep", keep.readText())
+    }
+  }
+
+  @Test fun alwaysExcludesRecordingsAndTheirLyricsAtScanAndOpen() = runBlocking {
+    docs.file("meeting.flac").writeBytes(tone)
+    docs.file("meeting.lrc").writeBytes(lyrics)
+    val before = library.scan {}.files
+    assertEquals(2, before.size)
+    media.track("meeting.flac", 431L, music = false)
+    for (filter in listOf(true, false)) {
+      prefs.filterNonMusic = filter
+      assertTrue(library.scan {}.files.isEmpty())
+      for (item in before) assertFailure("blocked_path") { library.open(item).close() }
+    }
+  }
+
+  @Test fun blacklistUsesDirectoryBoundaryAndUnreadableHiddenDescendantCannotBlockOtherSongs() = runBlocking {
+    docs.file("Music/private.flac").writeBytes(tone)
+    docs.file("Music/private.lrc").writeBytes(lyrics)
+    docs.file("Music/no-access/file.flac").writeBytes(tone)
+    docs.file("MusicBackup/kept.flac").writeBytes(fixture("tone.wav"))
+    docs.unreadable = "no-access"
+    for (suffix in listOf("", "/")) {
+      prefs.blacklist = setOf(docs.absolute + "/Music" + suffix)
+      val result = library.scan {}
+      assertTrue(result.complete)
+      assertTrue("Music" in result.blocked)
+      assertFalse("MusicBackup" in result.blocked)
+      assertEquals(2, result.files.size)
+      assertTrue(result.files.all { it.kind == "audio" })
+      val hashOnly = result.files.single { it.relativePath == "Music/private.flac" }
+      assertEquals(file("private.flac").sha256, hashOnly.sha256)
+      assertFailure("blocked_path") { library.open(hashOnly).close() }
+    }
+  }
+
+  @Test fun refusesLyricsSharedWithARecordingEvenWhenAMatchingSongExists() = runBlocking {
+    docs.file("shared.flac").writeBytes(tone)
+    docs.file("shared.lrc").writeBytes(lyrics)
+    val words = library.scan {}.files.single { it.kind == "lyrics" }
+    docs.file("shared.wav").writeBytes(fixture("tone.wav"))
+    media.track("shared.wav", 99L, music = false)
+    prefs.filterNonMusic = false
+    assertEquals(listOf("shared.flac"), library.scan {}.files.map { it.relativePath })
+    assertFailure("blocked_path") { library.open(words).close() }
+  }
+
+  @Test fun caseOnlyFilenameChangeCannotHideARecordingFlag() = runBlocking {
+    docs.file("meeting.flac").writeBytes(tone)
+    val song = library.scan {}.files.single()
+    media.track("Meeting.FLAC", 1290L, music = false)
+    assertTrue(library.scan {}.files.isEmpty())
+    assertFailure("blocked_path") { library.open(song).close() }
+  }
+
+  @Test fun neverDeletesAReplacementAtTheProvidersAutoRenamedLocation() {
+    val song = file("song.flac")
+    for (viaMedia in listOf(false, true)) {
+      if (viaMedia) installTree("Music/collection")
+      val alias = "song (1).flac"
+      if (viaMedia) media.normalizeOnRelease = alias else docs.renamedTo = alias
+      docs.afterMove = {
+        if (it.name == alias) docs.substitute(it, "concurrent".toByteArray())
+      }
+      assertFailure("target_conflict") { library.save(song, song.targetPath) { it.write(tone) } }
+      assertEquals("concurrent", docs.file(alias).readText())
+      assertFalse(docs.file(song.targetPath).exists())
+    }
   }
 }

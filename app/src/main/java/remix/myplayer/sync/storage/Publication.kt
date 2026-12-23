@@ -12,14 +12,10 @@ import android.provider.MediaStore.Audio.Media
 import android.system.Os
 import androidx.annotation.RequiresApi
 import java.io.FileDescriptor
-import java.io.FileInputStream
 import java.io.OutputStream
-import java.security.MessageDigest
 import java.util.UUID
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
-import okio.ByteString.Companion.toByteString
 import remix.myplayer.sync.PhoneFailure
 import remix.myplayer.sync.Published
 import remix.myplayer.sync.SyncFile
@@ -34,39 +30,30 @@ private fun identity(fd: FileDescriptor): Pair<Long, Long>? = try {
 private class SizedOutput(
   private val sink: ParcelFileDescriptor.AutoCloseOutputStream, private val size: Long
 ) : OutputStream() {
-  private val inode = identity(sink.fd)
-  private val fallback = if (inode == null) MessageDigest.getInstance("SHA-256") else null
   private var written = 0L
-
-  // A SAF document ID is a path and can be reused if someone replaces the temporary
-  // file during a transfer. Only roll back the file that received our writes.
-  fun owns(input: FileInputStream): Boolean {
-    if (inode != null) return inode == identity(input.fd)
-    return input.channel.size() == written &&
-      input.digest(written, EmptyCoroutineContext) == fallback!!.digest().toByteString().hex()
-  }
 
   override fun write(value: Int) {
     requireLocal(written < size, "length_mismatch")
     storageCall("write_error") { sink.write(value) }
-    fallback?.update(value.toByte())
     written++
   }
 
   override fun write(bytes: ByteArray, offset: Int, count: Int) {
     requireLocal(count >= 0 && count <= size - written, "length_mismatch")
     storageCall("write_error") { sink.write(bytes, offset, count) }
-    fallback?.update(bytes, offset, count)
     written += count
   }
 
   override fun flush() = storageCall("write_error") { sink.flush() }
-  override fun close() = storageCall("write_error") { sink.close() }
+  // The publisher must retain its original descriptor until after publication or rollback.
+  override fun close() = flush()
 }
 
-private class Temporary(
-  val uri: Uri, val publish: () -> Long?, val discard: () -> Unit
-)
+private interface Temporary {
+  val location: Uri
+  fun publish(checkOwner: () -> Unit): Long?
+  fun discard(checkOwner: () -> Unit)
+}
 
 @RequiresApi(29)
 private fun GrantedTree.pending(path: String): Temporary? {
@@ -83,28 +70,45 @@ private fun GrantedTree.pending(path: String): Temporary? {
   }
   val row = resolver.insert(collection, values) ?: return null
   val fields = arrayOf(Media.RELATIVE_PATH, Media.DISPLAY_NAME, Media.IS_PENDING)
-  fun matches(name: String, pending: Int) =
-    resolver.query(row, fields, null, null, null)?.use { cursor ->
-      cursor.count == 1 && cursor.moveToFirst() &&
-        cursor.getString(0) == relative && cursor.getString(1) == name && cursor.getInt(2) == pending
-    } == true
+  fun current() = resolver.query(row, fields, null, null, null)?.use { cursor ->
+    requireLocal(cursor.count == 1 && cursor.moveToFirst() &&
+      cursor.getString(0) == relative, "source_changed")
+    cursor.getString(1) to cursor.getInt(2)
+  } ?: throw PhoneFailure("source_changed")
 
   // Only touch our uniquely named, pending row on the selected volume. MediaStore can
   // otherwise normalize names or redirect to a default directory on some devices.
-  requireLocal(row == ContentUris.withAppendedId(collection, ContentUris.parseId(row)) &&
-    matches(seed, 1), "target_conflict")
-  return Temporary(row, publish = {
-    requireLocal(matches(seed, 1), "source_changed")
-    val publish = ContentValues().apply {
-      put(Media.DISPLAY_NAME, display)
-      put(Media.IS_PENDING, 0)
+  requireLocal(row == ContentUris.withAppendedId(collection, ContentUris.parseId(row)), "target_conflict")
+  val initial = current()
+  requireLocal(initial.first.startsWith(seed.substringBeforeLast('.')) && initial.second == 1, "target_conflict")
+  return object : Temporary {
+    override val location = row
+    private var releasing = false
+
+    override fun publish(checkOwner: () -> Unit): Long {
+      requireLocal(current() == initial, "source_changed")
+      // Ask for the exact name while the row is still private. Normalization or an
+      // auto-generated suffix must never count as a successful delivery.
+      val rename = ContentValues().apply { put(Media.DISPLAY_NAME, display) }
+      checkOwner()
+      requireLocal(resolver.update(row, rename, null, null) == 1, "write_error")
+      requireLocal(current() == (display to 1), "target_conflict")
+      val release = ContentValues().apply { put(Media.IS_PENDING, 0) }
+      checkOwner()
+      releasing = true
+      requireLocal(resolver.update(row, release, null, null) == 1, "write_error")
+      requireLocal(current() == (display to 0), "target_conflict")
+      checkOwner()
+      return ContentUris.parseId(row)
     }
-    requireLocal(resolver.update(row, publish, null, null) == 1, "write_error")
-    requireLocal(matches(display, 0), "target_conflict")
-    ContentUris.parseId(row)
-  }, discard = {
-    if (matches(seed, 1)) resolver.delete(row, null, null)
-  })
+
+    override fun discard(checkOwner: () -> Unit) {
+      val pending = current().second
+      requireLocal(pending == 1 || (releasing && pending == 0), "source_changed")
+      checkOwner()
+      resolver.delete(row, null, null)
+    }
+  }
 }
 
 private fun GrantedTree.temporary(path: String): Temporary {
@@ -116,14 +120,33 @@ private fun GrantedTree.temporary(path: String): Temporary {
   val name = "aplayer-${UUID.randomUUID()}.bin"
   val temp = DocumentsContract.createDocument(resolver, uri(parent), "application/octet-stream", name)
     ?: throw PhoneFailure("write_error")
-  requireLocal(temp == uri(child(parent, name)), "target_conflict")
-  return Temporary(temp, publish = {
-    val result = DocumentsContract.renameDocument(resolver, temp, path.substringAfterLast('/'))
-    requireLocal(result == uri(path), "target_conflict")
-    null
-  }, discard = {
-    DocumentsContract.deleteDocument(resolver, temp)
-  })
+  fun localName(document: Uri): String {
+    val leaf = DocumentsContract.getDocumentId(document).substringAfterLast('/')
+    requireLocal(safePath(leaf) && document == uri(child(parent, leaf)), "target_conflict")
+    return leaf
+  }
+  requireLocal(localName(temp).startsWith(name.substringBeforeLast('.')), "target_conflict")
+  return object : Temporary {
+    override var location: Uri = temp
+      private set
+
+    override fun publish(checkOwner: () -> Unit): Long? {
+      checkOwner()
+      location = DocumentsContract.renameDocument(resolver, temp, path.substringAfterLast('/'))
+        ?: throw PhoneFailure("write_error")
+      requireLocal(location == uri(path), "target_conflict")
+      checkOwner()
+      return null
+    }
+
+    override fun discard(checkOwner: () -> Unit) {
+      // SAF may return a different URI after it adds a suffix. Only the returned,
+      // same-directory document with the original inode is eligible for rollback.
+      localName(location)
+      checkOwner()
+      DocumentsContract.deleteDocument(resolver, location)
+    }
+  }
 }
 
 internal suspend fun GrantedTree.publish(
@@ -139,39 +162,39 @@ internal suspend fun GrantedTree.publish(
     resolve(path, create = true, existing = false)
     temporary(path)
   }
-  var published = false
-  var writer: SizedOutput? = null
-  try {
-    val sink = storageCall("write_error") {
-      // Never request truncation. Reject any non-empty object returned by the provider.
-      ParcelFileDescriptor.AutoCloseOutputStream(
-        resolver.openFileDescriptor(staged.uri, "rw") ?: throw PhoneFailure("write_error")
-      )
+  val sink = storageCall("write_error") {
+    // Never request truncation. Reject any non-empty object returned by the provider.
+    ParcelFileDescriptor.AutoCloseOutputStream(
+      resolver.openFileDescriptor(staged.location, "rw") ?: throw PhoneFailure("write_error")
+    )
+  }
+  return sink.use { writer ->
+    requireLocal(writer.channel.size() == 0L, "target_conflict")
+    val owner = identity(writer.fd) ?: throw PhoneFailure("source_changed")
+    fun checkOwner() {
+      requireLocal(identity(writer.fd) == owner, "source_changed")
+      read(staged.location).use { requireLocal(identity(it.fd) == owner, "source_changed") }
     }
-    // Preserve network and cancellation exceptions thrown by the caller.
-    sink.use {
-      requireLocal(it.channel.size() == 0L, "target_conflict")
-      val output = SizedOutput(it, file.size)
-      writer = output
-      copy(output)
-    }
-    coroutineContext.ensureActive()
-    val mediaId = storageCall("write_error") {
-      read(staged.uri).use { input ->
-        requireLocal(input.channel.size() == file.size, "length_mismatch")
-        requireLocal(input.digest(file.size, coroutineContext) == file.sha256, "digest_mismatch")
-        requireLocal(MusicProbe(input, file.size).format(lyrics) == file.format,
-          if (lyrics) "invalid_lyrics" else "invalid_audio")
-      }
-      resolve(path, create = false, existing = false)
+    var published = false
+    try {
+      copy(SizedOutput(writer, file.size))
       coroutineContext.ensureActive()
-      staged.publish().also { published = true }
-    }
-    return Published(path, uri(path).toString(), mediaId, absolute(path))
-  } finally {
-    if (!published) runCatching {
-      val owned = read(staged.uri).use { input -> writer?.owns(input) ?: (input.channel.size() == 0L) }
-      if (owned) staged.discard()
+      val mediaId = storageCall("write_error") {
+        writer.flush()
+        read(staged.location).use { input ->
+          requireLocal(identity(input.fd) == owner, "source_changed")
+          requireLocal(input.channel.size() == file.size, "length_mismatch")
+          requireLocal(input.digest(file.size, coroutineContext) == file.sha256, "digest_mismatch")
+          requireLocal(MusicProbe(input, file.size).format(lyrics) == file.format,
+            if (lyrics) "invalid_lyrics" else "invalid_audio")
+        }
+        resolve(path, create = false, existing = false)
+        coroutineContext.ensureActive()
+        staged.publish(::checkOwner).also { published = true }
+      }
+      Published(path, uri(path).toString(), mediaId, absolute(path))
+    } finally {
+      if (!published) runCatching { staged.discard(::checkOwner) }
     }
   }
 }

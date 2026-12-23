@@ -103,8 +103,12 @@ internal class GrantedTree(
 
   fun available() = storageCall("directory_error") { StatFs(volumeRoot.absolutePath).availableBytes }
   fun absolute(path: String) = volumeRoot.absolutePath + "/" + child(base, path).trimEnd('/')
-  fun blacklisted(path: String) = settings.blacklist.any {
-    it.isNotBlank() && (absolute(path).equals(it.trimEnd('/'), true) || absolute(path).startsWith(it, true))
+  fun blacklisted(path: String): Boolean {
+    val location = absolute(path)
+    return settings.blacklist.any {
+      val directory = it.trimEnd('/')
+      directory.isNotBlank() && (location.equals(directory, true) || location.startsWith("$directory/", true))
+    }
   }
 
   fun blockedPaths(): List<String> {

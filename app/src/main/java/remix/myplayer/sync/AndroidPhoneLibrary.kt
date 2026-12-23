@@ -39,14 +39,18 @@ class AndroidPhoneLibrary(
         (path.extension() in formats || path.extension() == "lrc"), "unsafe_path")
       val source = resolve(path, create = false, existing = true)
       requireLocal(source?.size == file.size, "source_changed")
-      val audio = if (path.extension() == "lrc") {
-        val related = children(path.substringBeforeLast('/', "")).singleOrNull {
-          !it.directory && it.path.extension() in formats && uri(it.path).toString() == file.audioId &&
+      val indexed = media()
+      if (path.extension() == "lrc") {
+        val related = children(path.substringBeforeLast('/', "")).filter {
+          !it.directory && it.path.extension() in formats &&
             it.path.substringBeforeLast('.').equals(path.substringBeforeLast('.'), true)
         }
-        related?.path ?: throw PhoneFailure("source_changed")
-      } else path
-      requireLocal(!blacklisted(audio) && !excluded(media(audio)[audio]), "blocked_path")
+        requireLocal(related.none { blacklisted(it.path) || excluded(indexed[it.path]) }, "blocked_path")
+        requireLocal(related.size == 1 && uri(related.single().path).toString() == file.audioId,
+          "source_changed")
+      } else {
+        requireLocal(!excluded(indexed[path]), "blocked_path")
+      }
       val input = read(uri(path))
       try {
         requireLocal(input.digest(file.size, EmptyCoroutineContext) == file.sha256, "source_changed")

@@ -16,11 +16,35 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.DocumentsProvider
 import android.provider.MediaStore.Audio.Media
+import android.system.Os
+import android.system.StructStat
 import java.io.File
+import java.io.FileDescriptor
 import java.io.FileNotFoundException
+import java.util.IdentityHashMap
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
 
 internal const val AUTHORITY = "com.android.externalstorage.documents"
+
+/** Robolectric's default fstat returns zero for every inode. Model file identity across rename. */
+@Implements(Os::class)
+class TestFileIdentity {
+  companion object {
+    private val descriptors = IdentityHashMap<FileDescriptor, Long>()
+
+    @JvmStatic @Implementation
+    fun fstat(fd: FileDescriptor): StructStat =
+      StructStat(7L, if (fd.valid()) descriptors[fd] ?: 0L else 0L,
+        0, 1L, 0, 0, 0L, 0L, 0L, 0L, 0L, 0L, 0L)
+
+    fun open(file: File, mode: String, inode: Long): ParcelFileDescriptor =
+      ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode)).also {
+        descriptors[it.fileDescriptor] = inode
+      }
+  }
+}
 
 internal fun Context.register(authority: String, provider: ContentProvider) {
   provider.attachInfo(this, ProviderInfo().also {
@@ -43,6 +67,40 @@ internal class TestDocuments(val root: File, val base: String = "收藏") : Docu
   var canCreate = true
   var unreadable: String? = null
   var foreignId: String? = null
+  var nextListing: (() -> Unit)? = null
+  var renamedTo: String? = null
+  var afterMove: ((File) -> Unit)? = null
+  var noIdentity = false
+  private var sequence = 1L
+  private val inodes = mutableMapOf<File, Long>()
+  // Windows locks a file opened by ParcelFileDescriptor. Keep open writer data separate
+  // from directory entries to model Android's rename/unlink behavior with a live descriptor.
+  private val backing = mutableMapOf<File, File>()
+
+  fun open(file: File, mode: String): ParcelFileDescriptor {
+    if ('w' in mode) backing.getOrPut(file) {
+      file.copyTo(File.createTempFile("writer", ".bin", root.parentFile), overwrite = true)
+    }
+    return TestFileIdentity.open(backing[file] ?: file, mode,
+      if (noIdentity) 0L else inodes.getOrPut(file) { ++sequence })
+  }
+
+  fun substitute(file: File, content: ByteArray) {
+    backing.remove(file)
+    inodes[file] = ++sequence
+    file.writeBytes(content)
+  }
+
+  fun move(file: File, target: File) {
+    check(!target.exists())
+    val held = backing.remove(file)
+    if (held != null) {
+      held.copyTo(target)
+      check(file.delete())
+    } else check(file.renameTo(target))
+    inodes[target] = inodes.remove(file) ?: ++sequence
+    afterMove?.invoke(target)
+  }
 
   fun file(path: String) = File(root, path).apply { parentFile?.mkdirs() }
   private fun path(id: String): File {
@@ -84,13 +142,14 @@ internal class TestDocuments(val root: File, val base: String = "收藏") : Docu
   override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
     val dir = path(parentDocumentId)
     if (dir.name == unreadable) throw SecurityException("Denied")
+    nextListing?.also { nextListing = null }?.invoke()
     return rows(projection, dir.listFiles()?.toList()?.sortedByDescending { it.name } ?: throw FileNotFoundException())
   }
 
   override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
     val file = path(documentId)
     if (file.name == unreadable) throw FileNotFoundException()
-    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
+    return open(file, mode)
   }
 
   override fun createDocument(parent: String, mime: String, name: String): String {
@@ -101,8 +160,8 @@ internal class TestDocuments(val root: File, val base: String = "收藏") : Docu
 
   override fun renameDocument(documentId: String, displayName: String): String {
     val file = path(documentId)
-    val target = path(documentId.substringBeforeLast('/') + "/" + displayName)
-    check(!target.exists() && file.renameTo(target))
+    val target = path(documentId.substringBeforeLast('/') + "/" + (renamedTo ?: displayName))
+    move(file, target)
     return id(target)
   }
 
@@ -113,6 +172,8 @@ internal class TestDocuments(val root: File, val base: String = "收藏") : Docu
 
 internal class TestMedia(val docs: TestDocuments) : ContentProvider() {
   val rows = mutableListOf<ContentValues>()
+  var normalizeOnRelease: String? = null
+  var normalizeOnRename: String? = null
 
   fun track(path: String, id: Long, music: Boolean = true, artist: String? = null) {
     rows += ContentValues().apply {
@@ -145,11 +206,10 @@ internal class TestMedia(val docs: TestDocuments) : ContentProvider() {
   }
 
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-    ParcelFileDescriptor.open(file(row(uri)), ParcelFileDescriptor.parseMode(mode))
+    docs.open(file(row(uri)), mode)
 
   override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int {
     val row = row(uri)
-    check(row.getAsInteger(Media.IS_PENDING) == 1)
     check(file(row).delete())
     rows.remove(row)
     return 1
@@ -169,8 +229,12 @@ internal class TestMedia(val docs: TestDocuments) : ContentProvider() {
     val row = row(uri)
     val source = file(row)
     row.putAll(values!!)
+    if (values.containsKey(Media.DISPLAY_NAME)) normalizeOnRename?.let { row.put(Media.DISPLAY_NAME, it) }
+    if (values.getAsInteger(Media.IS_PENDING) == 0) {
+      normalizeOnRelease?.let { row.put(Media.DISPLAY_NAME, it) }
+    }
     val target = file(row)
-    check(!target.exists() && source.renameTo(target))
+    if (source != target) docs.move(source, target)
     row.put(Media.DATA, docs.absolute + "/" + target.relativeTo(docs.root).invariantSeparatorsPath)
     row.put(Media.IS_MUSIC, 1)
     return 1
