@@ -129,6 +129,8 @@ class LanClientHttpsTest {
   }
 
   @Test fun checksManifestPathsFileIdsDigestsReferencesAndSnapshotVersion() = runBlocking {
+    val lyric = song.copy(id = "b".repeat(64), relativePath = "2027/B.lrc", targetPath = "2027/B.lrc",
+      kind = "lyrics", format = "lrc", audioId = song.id)
     val invalidFiles = listOf(
       listOf(song.copy(id = "../audio")),
       listOf(song.copy(relativePath = "/a.mp3")),
@@ -136,7 +138,8 @@ class LanClientHttpsTest {
       listOf(song.copy(relativePath = "2027/A.lrc")),
       listOf(song.copy(sha256 = "bad")),
       listOf(song.copy(size = -1)),
-      listOf(song.copy(kind = "lyrics", format = "lrc", targetPath = "2027/A.lrc", audioId = "a".repeat(64))),
+      listOf(lyric), // Missing audio reference.
+      listOf(song, lyric), // A is present, but the lyric belongs to B.
       listOf(song, song)
     )
     val responses = (invalidFiles.map { manifest.copy(files = it) } + listOf(
@@ -271,7 +274,9 @@ class LanClientHttpsTest {
         store.inputStream().use { keyStore.load(it, pass) }
         val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
         keys.init(keyStore, pass)
-        val context = SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
+        // The fixture models a desktop server. Robolectric also installs Android's Conscrypt
+        // in this JVM, so keep the server provider independent of the order tests run in.
+        val context = SSLContext.getInstance("TLS", "SunJSSE").apply { init(keys.keyManagers, null, null) }
         return context to digest(keyStore.getCertificate("test").encoded)
       } finally {
         store.delete()

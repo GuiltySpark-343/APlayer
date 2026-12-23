@@ -59,8 +59,9 @@ class LanClientTest {
     val invalid = ticket.endpoint.copy(address = "example.com")
     assertThrows(RemoteFailure::class.java) { runBlocking { client.inspect(invalid.address, 443, host) } }
     assertThrows(RemoteFailure::class.java) { runBlocking { client.pair(ticket.copy(endpoint = invalid), "test") } }
-    assertThrows(RemoteFailure::class.java) {
-      client.connect(Computer(invalid, "a".repeat(32), "b".repeat(32), "c".repeat(64)))
+    val error = assertThrows(RemoteFailure::class.java) {
+      client.connect(Computer(invalid, "0123456789ab" + "a".repeat(20), "b".repeat(32), "c".repeat(64)))
     }
+    assertEquals("invalid_endpoint", error.code)
   }
 }
