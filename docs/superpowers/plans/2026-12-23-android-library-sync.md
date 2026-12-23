@@ -64,9 +64,9 @@ interface RemoteLibrary {
 
 `LanClient` 为无参数构造。提供 `fun ticket(json: String): PairTicket`（校验二维码含过期时间，Android 21 可运行），`suspend fun inspect(address: String, port: Int, host: String): Endpoint`（仅手动核对指纹，不带令牌），`suspend fun pair(ticket: PairTicket, name: String): Computer`，`fun connect(computer: Computer): RemoteLibrary`。错误 `class RemoteFailure(val status: Int, val code: String): IOException`，协议变化、证书不符和身份变化能区分。进度是当前文件累计字节。连接方式与生命周期由上层管理，服务发现和存储不在本任务。
 
-- [ ] 先用 `LanClientTest.kt` 等验证 `assertFails { LanClient().ticket(expiredJson) }`、非法地址与主机、配对码前导零、错误指纹、无效清单、响应长度和摘要。运行 `./gradlew.bat :app:testNormalDebugUnitTest --tests "*LanClient*"` 记录失败。
-- [ ] 按电脑协议实现连接。服务名为 `aplayer-<12个小写十六进制>.local`，连接地址是指定的私有 IPv4 或本机。禁代理、禁重定向、请求和令牌只交给匹配的证书。禁止全局放行；首次人工核对只获取该端点的证书信息，不发送任何秘密。校验响应大小、文件和批次标识，传输有取消和超时。不要关闭调用方流。
-- [ ] 使用隔离的本机 HTTPS 实例或真实电脑服务临时目录验证状态、清单和传输，覆盖拒绝或撤销、403/409、错误摘要。再跑协议测试并提交。
+- [x] 先用 `LanClientTest.kt` 等验证 `assertFails { LanClient().ticket(expiredJson) }`、非法地址与主机、配对码前导零、错误指纹、无效清单、响应长度和摘要。运行 `./gradlew.bat :app:testNormalDebugUnitTest --tests "*LanClient*"` 记录失败。
+- [x] 按电脑协议实现连接。服务名为 `aplayer-<12个小写十六进制>.local`，连接地址是指定的私有 IPv4 或本机。禁代理、禁重定向、请求和令牌只交给匹配的证书。禁止全局放行；首次人工核对只获取该端点的证书信息，不发送任何秘密。校验响应大小、文件和批次标识，传输有取消和超时。不要关闭调用方流。
+- [x] 使用隔离的本机 HTTPS 实例或真实电脑服务临时目录验证状态、清单和传输，覆盖拒绝或撤销、403/409、错误摘要。再跑协议测试并提交。
 
 ### Task 2  Android 本地文件夹
 
@@ -92,9 +92,9 @@ interface PhoneLibrary {
 }
 ```
 
-- [ ] 在临时文档提供器或测试替身中验证 `assertFalse(result.complete)`（不可读目录），`assertEquals(expectedHash, song.sha256)`，隐藏目录、ACL、错后缀、中文、多层目录和文件名碰撞，先运行失败测试。
-- [ ] 系统树限本地 ExternalStorageProvider，获取可用空间并核实权限，路径、大小和内容摘要校验，歌手标签按可用信息补齐。枚举与显示过滤分开，排除隐藏、非音乐和黑名单的回传，保留同名歌词关联。确保现有文件阻挡创建，失败只清理本次新建的临时文件。优先使用 MediaStore 待发布或 SAF 临时文件，校验后发布并通知系统索引。保留准确的媒体 ID 和歌词 URI 供上层使用。
-- [ ] 验证中断、重试、只新建、非法路径和已存在文件不变，重跑文件测试并提交。
+- [x] 在临时文档提供器或测试替身中验证 `assertFalse(result.complete)`（不可读目录），`assertEquals(expectedHash, song.sha256)`，隐藏目录、ACL、错后缀、中文、多层目录和文件名碰撞，先运行失败测试。
+- [x] 系统树限本地 ExternalStorageProvider，获取可用空间并核实权限，路径、大小和内容摘要校验，歌手标签按可用信息补齐。枚举与显示过滤分开，排除隐藏、非音乐和黑名单的回传，保留同名歌词关联。确保现有文件阻挡创建，失败只清理本次新建的临时文件。优先使用 MediaStore 待发布或 SAF 临时文件，校验后发布并通知系统索引。保留准确的媒体 ID 和歌词 URI 供上层使用。
+- [x] 验证中断、重试、只新建、非法路径和已存在文件不变，重跑文件测试并提交。
 
 ### Task 3  差异比对和首次确认
 
@@ -106,14 +106,14 @@ assertEquals(5, preview.uploads.count { it.file.kind == "audio" })
 assertTrue(next.uploads.isEmpty())
 ```
 
-- [ ] 先编写数量相同内容不同、同内容改名、不同版本、歌词缺失、首次取消、空间不足、手机删除、电脑新增、断线和索引延迟测试，运行观察失败。
-- [ ] 按内容去重并按相对目录配套歌词，版本冲突单列，显式确认后只对当前检查的目标执行下载和回传。重试重查实物和服务进度，完成后保留补齐的主库基线，明确恢复项单独处理。
-- [ ] 为配对身份和目录隔离存储，凭据使用 Android KeyStore 保护。缓存和状态缺失强制首次检查，不修改 AppDatabase。回归测试通过后提交。
+- [x] 先编写数量相同内容不同、同内容改名、不同版本、歌词缺失、首次取消、空间不足、手机删除、电脑新增、断线和索引延迟测试，运行观察失败。
+- [x] 按内容去重并按相对目录配套歌词，版本冲突单列，显式确认后只对当前检查的目标执行下载和回传。重试重查实物和服务进度，完成后保留补齐的主库基线，明确恢复项单独处理。
+- [x] 为配对身份和目录隔离存储，凭据使用 Android KeyStore 保护。缓存和状态缺失强制首次检查，不修改 AppDatabase。回归测试通过后提交。
 
 ### Task 4  用户入口、媒体库接入和交付
 
 修改 `ui/screen/home/HomeAppBar.kt`、`ui/screen/setting/SettingScreen.kt`、`ui/nav/AppNav.kt`、`repo/AbstractRepository.kt`、`lyric/provider/LocalFileProvider.kt`。在 `ui/screen/sync/` 和 `sync/` 新增联调代码，使用独立资源文件和屏幕状态。必要的摄像头和扫码依赖仅用于本机二维码识别。
 
-- [ ] 测试未配对、设备核对、首次确认和日常状态。通过 `RouteLibrarySync` 进入统一页面，扫码或手动配对、局域网发现、目录授权、进度、取消、重试和结果明细都可见。
-- [ ] 只对已验证同步的音频提供小文件例外，保留手动隐藏和黑名单；优先精确读取本目录的歌词。刷新原有 LibraryViewModel 并独立展示本次入库结果。
-- [ ] 用临时曲库对接电脑服务，运行 `./gradlew.bat :app:testNormalDebugUnitTest :app:assembleNormalDebug`，验证 APK 包名与签名，更新用户说明。实际能力与未验证部分分别记录。
+- [x] 测试未配对、设备核对、首次确认和日常状态。通过 `RouteLibrarySync` 进入统一页面，扫码或手动配对、局域网发现、目录授权、进度、取消、重试和结果明细都可见。
+- [x] 只对已验证同步的音频提供小文件例外，保留手动隐藏和黑名单；优先精确读取本目录的歌词。刷新原有 LibraryViewModel 并独立展示本次入库结果。
+- [x] 用临时曲库对接电脑服务，运行 `./gradlew.bat :app:testNormalDebugUnitTest :app:assembleNormalDebug`，验证 APK 包名与签名，更新用户说明。实际能力与未验证部分分别记录。
