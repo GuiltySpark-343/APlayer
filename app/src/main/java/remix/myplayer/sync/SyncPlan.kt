@@ -25,6 +25,7 @@ data class ImportEntry(val source: SyncFile, val local: Published)
 data class SyncHistory(
   val initialized: Boolean = false,
   val audio: Set<String> = emptySet(),
+  val seen: Set<String> = emptySet(),
   val paths: Map<String, String> = emptyMap(),
   val lyrics: Set<String> = emptySet(),
   val batch: PendingBatch? = null,
@@ -33,19 +34,33 @@ data class SyncHistory(
   val problem: String? = null,
   val interrupted: Boolean = false
 ) {
-  fun record(files: List<SyncFile>, initialDone: Boolean): SyncHistory {
+  fun observed(files: List<SyncFile>): SyncHistory {
+    val audioById = files.filter { it.kind == "audio" }.associate { it.id to it.sha256 }
+    return copy(seen = seen + files.map { file ->
+      if (file.kind == "audio") file.sha256 else file.lyricKey(audioById[file.audioId])
+    })
+  }
+
+  fun record(
+    files: List<SyncFile>, initialDone: Boolean, source: List<SyncFile> = files
+  ): SyncHistory {
     val songs = files.filter { it.kind == "audio" }
+    val sidecars = files.filter { it.kind == "lyrics" }.map { lyric ->
+      val track = source.firstOrNull { it.id == lyric.audioId }?.sha256
+        ?: paths.entries.firstOrNull { it.key.substringBeforeLast('.') == lyric.relativePath.key().substringBeforeLast('.') }?.value
+      lyric.lyricKey(track)
+    }
     return copy(
       initialized = initialized || initialDone,
       audio = audio + songs.map { it.sha256 },
       paths = paths + songs.associate { it.relativePath.key() to it.sha256 },
-      lyrics = lyrics + files.filter { it.kind == "lyrics" }.map { it.lyricKey() }
+      lyrics = lyrics + sidecars
     )
   }
 }
 
 internal fun String.key() = lowercase(Locale.ROOT)
-private fun SyncFile.lyricKey() = relativePath.key() + "#" + sha256
+private fun SyncFile.lyricKey(audioHash: String?) = (audioHash ?: relativePath.key()) + "#" + sha256
 private fun SyncFile.lyricPath() = relativePath.substringBeforeLast('.') + ".lrc"
 
 data class SongVersions(val computer: SyncFile, val phone: SyncFile) {
@@ -229,7 +244,8 @@ object SyncPlanner {
             else matched.add(pcLyrics)
           }
           pcLyrics != null -> {
-            val output = if (pcLyrics.lyricKey() in history.lyrics) restore else downloads
+            val key = pcLyrics.lyricKey(song.sha256)
+            val output = if (key in history.lyrics || key in history.seen) restore else downloads
             offer(pcLyrics, to.lyricPath(), output, false)
           }
           first && phoneLyrics != null -> offer(phoneLyrics, song.lyricPath(), uploads, true)
@@ -243,11 +259,15 @@ object SyncPlanner {
       if (excluded(song.targetPath)) {
         skipped.add(Note(song.targetPath, "hidden"))
       } else if (onPhone != null || similar != null || (old != null && old != hash)) {
-        different(song, onPhone ?: similar, song.relativePath)
-        onPhone?.let { conflictPhones.add(it.sha256) }
-        similar?.let { conflictPhones.add(it.sha256) }
+        val candidates = listOfNotNull(onPhone, similar).distinctBy { it.sha256 }
+        if (candidates.isEmpty()) different(song, null, song.relativePath)
+        for (other in candidates) {
+          different(song, other, song.relativePath)
+          conflictPhones.add(other.sha256)
+        }
       } else {
-        offerSong(song, pc, if (hash in history.audio) restore else downloads, false)
+        if (hash in history.seen && hash !in history.audio) review.add(Note(song.relativePath, "deferred"))
+        offerSong(song, pc, if (hash in history.audio || hash in history.seen) restore else downloads, false)
       }
     }
 
@@ -278,12 +298,16 @@ object SyncPlanner {
           }
         }
       }
-      return byName.mapNotNull { (name, group) ->
+      val proposed = items.filter { it.audio }.mapTo(hashSetOf()) { it.file.id }
+      val safe = byName.mapNotNull { (name, group) ->
         if (name in invalid || group.map { it.file.sha256 }.distinct().size > 1) {
           review.add(Note(group.first().path, "target_conflict"))
           null
         } else group.first()
-      }.sortedBy { if (it.audio) 0 else 1 }
+      }
+      val retained = safe.filter { it.audio }.mapTo(hashSetOf()) { it.file.id }
+      return safe.filter { it.audio || it.file.audioId !in proposed || it.file.audioId in retained }
+        .sortedBy { if (it.audio) 0 else 1 }
     }
     val down = resolve(downloads)
     val up = resolve(uploads)

@@ -216,4 +216,34 @@ class SyncPlanTest {
     assertTrue(p.downloads.isEmpty())
     assertTrue(p.uploads.isEmpty())
   }
+
+  @Test fun deletingLyricsAndRenamingTheComputerSourceDoesNotRestoreThemAutomatically() {
+    val lyric = words(a)
+    val last = first.record(listOf(a, lyric), true)
+    val moved = music("2026/新名字.mp3", a.relativePath)
+    val p = plan(pc(moved, words(moved), b, words(b)), local(a, b), last)
+    assertEquals(listOf(words(b)), p.downloads.map { it.file })
+    assertEquals(listOf(words(moved)), p.restore.map { it.file })
+    assertEquals("初中/一.lrc", p.restore.single().path)
+  }
+
+  @Test fun sidecarsOfRejectedNewAudioAreNotSentEvenWhenTheyHaveNoConflict() {
+    val audio = music("a.mp3", target = "a.flac")
+    val nested = music("a.flac/inner.mp3")
+    val p = plan(pc(audio, words(audio), nested, b, words(b)), local(b))
+    assertEquals(listOf(words(b)), p.downloads.map { it.file })
+    val upload = plan(pc(b), local(audio, words(audio), nested, b, words(b)))
+    assertEquals(listOf(words(b)), upload.uploads.map { it.file })
+  }
+
+  @Test fun aPathConflictDoesNotSilentlySuppressAnAdditionalTagMatch() {
+    val a1 = a.copy(title = "song", artist = "artist", durationMs = 100000L)
+    val x = music(a.relativePath, "phone copy")
+    val y = music("live.flac", "alternate", "song", "artist", 100500L)
+    val p = plan(pc(a1), local(x, y))
+    assertEquals(setOf(x, y), p.versions.map { it.phone }.toSet())
+    val selected = SyncPlanner.compare(pc(a1), local(x, y), first, setOf(SongVersions(a1, x).key))
+    assertEquals(listOf(x), selected.uploads.map { it.file })
+    assertTrue(selected.versions.any { it.phone == y && it.key !in selected.chosen })
+  }
 }

@@ -82,7 +82,9 @@ class SyncEngineTest {
     override suspend fun index(file: Published) = if (indexed) file.copy(mediaId = 2L) else file
   }
 
-  private fun engine() = SyncEngine(server, phone, { history }, { history = it }, { added.add(it) }, { phases.add(it) })
+  private val binding = SyncScope("main", "phone-1", "folder-A")
+  private fun engine(key: SyncScope = binding, sink: suspend (ImportEntry) -> Unit = { added.add(it) }) =
+    SyncEngine(server, phone, { history }, { history = it }, key, sink, { phases.add(it) })
 
   private fun expect(reason: String, op: suspend () -> Unit) {
     val error = assertThrows(SyncProblem::class.java) { runBlocking { op() } }
@@ -293,5 +295,43 @@ class SyncEngineTest {
     expect("busy") { engine().transfer(engine().inspect(), SyncMode.JOIN) }
     assertTrue(saved.isEmpty())
     assertTrue(accepted.isEmpty())
+  }
+
+  @Test fun consentIsBoundToTheSelectedFolderAndDeviceEvenWhenBothAreEmpty() = runBlocking {
+    mobile.clear()
+    val preview = engine().inspect()
+    expect("check_again") { engine(binding.copy(tree = "B")).transfer(preview, SyncMode.JOIN) }
+    expect("check_again") { engine(binding.copy(deviceId = "other")).transfer(preview, SyncMode.JOIN) }
+    history = SyncHistory(initialized = true)
+    val daily = engine().inspect()
+    expect("check_again") { engine(binding.copy(tree = "B")).transfer(daily, SyncMode.DAILY) }
+    assertTrue(saved.isEmpty())
+    assertTrue(accepted.isEmpty())
+  }
+
+  @Test fun removingThePhoneVersionNeverMakesASkippedComputerSongNew() = runBlocking {
+    val version = a.copy(sha256 = sha("another recording"))
+    mobile.add(version)
+    engine().transfer(engine().inspect(), SyncMode.JOIN)
+    assertFalse(a.sha256 in history.audio)
+    mobile.remove(version)
+    val later = engine().inspect()
+    assertTrue(later.plan.downloads.isEmpty())
+    assertEquals(a, later.plan.restore.single().file)
+    assertTrue(later.plan.review.any { it.path == a.relativePath })
+    engine().transfer(later, SyncMode.DAILY)
+    assertTrue(saved.isEmpty())
+  }
+
+  @Test fun successfulIndexCallbacksAreNotReplayedAfterASecondItemFails() = runBlocking {
+    desktop.add(d)
+    val worker = engine { entry ->
+      if (entry.source == d) throw IOException("metadata failure")
+      added.add(entry)
+    }
+    assertThrows(IOException::class.java) { runBlocking { worker.transfer(worker.inspect(), SyncMode.RECEIVE) } }
+    assertEquals(listOf(d), history.indexing.map { it.source })
+    engine().refreshIndex()
+    assertEquals(listOf(a, d), added.map { it.source })
   }
 }
