@@ -137,7 +137,7 @@ internal fun ComparisonPanel(
           Text(stringResource(R.string.sync_receive))
         }
       }
-    } else if (plan.downloads.isNotEmpty()) {
+    } else if (plan.downloads.isNotEmpty() || ui.history.interrupted) {
       PrimaryAction(R.string.sync_go) { controller.confirm(SyncMode.DAILY) }
     } else {
       Text(stringResource(R.string.sync_current))
@@ -160,7 +160,7 @@ internal fun ResultPanel(ui: SyncUi, controller: SyncController, show: (Sheet) -
     Heading(when {
       waiting -> R.string.sync_pending_title
       plan.downloads.isNotEmpty() -> R.string.sync_other_title
-      notes -> R.string.sync_with_notes
+      notes || ui.history.indexIssues.isNotEmpty() -> R.string.sync_with_notes
       changes == 0 -> R.string.sync_current
       else -> R.string.sync_done
     })

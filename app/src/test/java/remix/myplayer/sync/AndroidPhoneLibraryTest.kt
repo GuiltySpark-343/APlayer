@@ -104,6 +104,35 @@ class AndroidPhoneLibraryTest : SyncAndroidTest() {
     assertTrue(result.issues.isEmpty())
   }
 
+  @Test fun aDirectoryReservesItsOwnNameButAllowsValidChildren() = runBlocking {
+    val folder = "already.mp3"
+    assertTrue(docs.file(folder).mkdir())
+    val child = music("$folder/child.mp3")
+    val other = music("other.mp3")
+    val plan = SyncPlanner.compare(pc(music(folder), child, other), library.scan {}, SyncHistory())
+    assertEquals(listOf(child, other), plan.downloads.map { it.file })
+    assertEquals(folder, plan.review.single().path)
+  }
+
+  @Test fun aCaseAliasOfAnExistingParentIsRejectedBeforeTheTransfer() = runBlocking {
+    assertTrue(docs.file("Album").mkdir())
+    val wrong = music("album/first.mp3")
+    val other = music("Album/second.mp3")
+    val plan = SyncPlanner.compare(pc(wrong, other), library.scan {}, SyncHistory())
+    assertEquals(listOf(other), plan.downloads.map { it.file })
+    assertEquals(wrong.relativePath, plan.review.single().path)
+  }
+
+  @Test fun previewAccountsForTheSelectedRootInTheAndroidAbsoluteByteLimit() = runBlocking {
+    val available = 4095 - (docs.absolute + "/").toByteArray().size - ".mp3".length
+    val parent = ("年".repeat(65) + "/").repeat((available - 1) / 196)
+    val valid = music(parent + "a".repeat(available - parent.toByteArray().size) + ".mp3")
+    val tooLong = music("b" + valid.relativePath)
+    val plan = SyncPlanner.compare(pc(tooLong, valid), library.scan {}, SyncHistory())
+    assertEquals(listOf(valid), plan.downloads.map { it.file })
+    assertEquals(tooLong.relativePath, plan.review.single().path)
+  }
+
   @Test fun reportsInaccessibleDirectoriesAndUnreadableFilesInsteadOfCountingThemAsDeleted() = runBlocking {
     docs.file("不可读/曲目.mp3").writeBytes(tone)
     for (name in listOf("不可读", "曲目.mp3")) {
@@ -378,6 +407,115 @@ class AndroidPhoneLibraryTest : SyncAndroidTest() {
       assertTrue(library.scan {}.files.isEmpty())
       for (item in before) assertFailure("blocked_path") { library.open(item).close() }
     }
+  }
+
+  @Test fun nonMusicCannotReceiveAnImportExceptionWithTheDisplayFilterDisabled() = runBlocking {
+    val song = file("voice.flac")
+    val published = library.save(song, song.targetPath) { it.write(tone) }
+    media.track(song.targetPath, 99L, music = false)
+    prefs.filterNonMusic = false
+    val entry = ImportEntry(song, published)
+    var history = SyncHistory(indexing = listOf(entry), additions = listOf(entry))
+    val engine = SyncEngine(offline, library, { history }, { history = it },
+      SyncScope("main", "local", docs.tree.toString()), prefs.syncMedia::remember)
+    engine.refreshIndex()
+    assertTrue(history.indexing.isEmpty())
+    assertTrue(history.additions.isEmpty())
+    assertFalse(prefs.syncMedia.sizeFilter(1048576).contains("_id = 99"))
+  }
+
+  @Test fun missingMusicClassificationWaitsForAnExplicitMusicRow() = runBlocking {
+    val song = file("small.flac")
+    val published = library.save(song, song.targetPath) { it.write(tone) }
+    media.track(song.targetPath, 100L)
+    media.rows.single().putNull(Media.IS_MUSIC)
+    assertEquals(null, library.index(published).mediaId)
+    media.rows.single().put(Media.IS_MUSIC, 1)
+    assertEquals(100L, library.index(published).mediaId)
+  }
+
+  @Test fun anEqualSizeEditAfterTheBatchScanCannotBeRegistered() = runBlocking {
+    val song = file("small.flac")
+    val published = library.save(song, song.targetPath) { it.write(tone) }
+    media.track(song.targetPath, 101L)
+    val entry = ImportEntry(song, published)
+    val edited = tone.clone().apply { this[lastIndex]++ }
+    var history = SyncHistory(indexing = listOf(entry), additions = listOf(entry))
+    val engine = SyncEngine(offline, library, { history }, { history = it },
+      SyncScope("main", "local", docs.tree.toString()), prefs.syncMedia::remember) { step ->
+      if (step.phase == SyncPhase.INDEX) docs.substitute(docs.file(song.targetPath), edited)
+    }
+    engine.refreshIndex()
+    assertFalse(prefs.syncMedia.sizeFilter(1048576).contains("_id = 101"))
+    assertTrue(history.indexing.isEmpty())
+    assertTrue(history.additions.isEmpty())
+    assertEquals("source_changed", history.indexIssues.single().reason)
+    assertArrayEquals(edited, docs.file(song.targetPath).readBytes())
+  }
+
+  @Test fun aNewRecordingAfterTheBatchScanPreventsLateLyricRegistration() = runBlocking {
+    val song = file("shared.flac")
+    docs.file(song.targetPath).writeBytes(tone)
+    val lyric = file("shared.lrc", lyrics)
+    val published = library.save(lyric, lyric.targetPath) { it.write(lyrics) }
+    val entry = ImportEntry(lyric, published, song.sha256)
+    var history = SyncHistory(indexing = listOf(entry), additions = listOf(entry))
+    val received = mutableListOf<ImportEntry>()
+    val engine = SyncEngine(offline, library, { history }, { history = it },
+      SyncScope("main", "local", docs.tree.toString()), { received.add(it) }) { step ->
+      if (step.phase == SyncPhase.INDEX) {
+        docs.file("shared.wav").writeBytes(fixture("tone.wav"))
+        media.track("shared.wav", 109L, music = false)
+      }
+    }
+    engine.refreshIndex()
+    assertTrue(received.isEmpty())
+    assertTrue(history.indexing.isEmpty())
+    assertEquals("unmatched_lyrics", history.indexIssues.single().reason)
+  }
+
+  private class ProcessDeath : Error()
+
+  @Test fun aPublicationReceiptRecoversOurFileButNotAnIdenticalExternalReplacement() = runBlocking {
+    val song = file("new.flac")
+    val computer = object : RemoteLibrary by offline {
+      override suspend fun status() = status(false)
+      override suspend fun manifest(version: String) = pc(song)
+      override suspend fun download(file: SyncFile, version: String, output: java.io.OutputStream,
+                                    progress: (Long) -> Unit) = output.write(tone)
+    }
+    for (replace in listOf(false, true)) {
+      installTree("收藏")
+      var history = SyncHistory()
+      val scope = SyncScope("main", "local", docs.tree.toString())
+      val worker = SyncEngine(computer, library, { history }, { next ->
+        if (next.indexing.isNotEmpty()) throw ProcessDeath()
+        history = next
+      }, scope)
+      assertThrows(ProcessDeath::class.java) {
+        runBlocking { worker.transfer(worker.inspect(), SyncMode.RECEIVE) }
+      }
+      assertArrayEquals(tone, docs.file(song.targetPath).readBytes())
+      if (replace) docs.substitute(docs.file(song.targetPath), tone)
+      media.track(song.targetPath, 100L)
+      val received = mutableListOf<ImportEntry>()
+      val restarted = SyncEngine(computer, library, { history }, { history = it }, scope, { received += it })
+      restarted.transfer(restarted.inspect(), SyncMode.RECEIVE)
+      assertEquals(if (replace) emptyList() else listOf(100L), received.map { it.local.mediaId })
+      assertTrue(history.indexing.isEmpty())
+      assertArrayEquals(tone, docs.file(song.targetPath).readBytes())
+    }
+  }
+
+  private val offline = object : RemoteLibrary {
+    override suspend fun status(): RemoteStatus = error("offline")
+    override suspend fun manifest(version: String): remix.myplayer.sync.Manifest = error("offline")
+    override suspend fun download(file: SyncFile, version: String, output: java.io.OutputStream,
+                                  progress: (Long) -> Unit): Unit = error("offline")
+    override suspend fun approve(version: String, files: List<Proposal>): Receipt = error("offline")
+    override suspend fun upload(batch: String, slot: Int, source: java.io.InputStream, item: Proposal,
+                                progress: (Long) -> Unit): Receipt = error("offline")
+    override suspend fun cancel(batch: String): Unit = error("offline")
   }
 
   @Test fun blacklistUsesDirectoryBoundaryAndUnreadableHiddenDescendantCannotBlockOtherSongs() = runBlocking {

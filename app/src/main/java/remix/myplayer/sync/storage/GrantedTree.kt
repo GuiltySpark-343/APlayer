@@ -45,6 +45,8 @@ private fun safePart(name: String) = name.isNotBlank() && !name.startsWith('.') 
   name.toByteArray().decodeToString() == name
 
 internal fun safePath(path: String) = path.length < 4096 && path.split('/').all(::safePart)
+internal fun safeDestination(path: String, prefixBytes: Int) =
+  safePath(path) && path.toByteArray().size < 4096 - prefixBytes
 internal fun child(directory: String, name: String) = if (directory.isEmpty()) name else "$directory/$name"
 internal fun String.extension() = substringAfterLast('.', "").lowercase()
 
@@ -103,6 +105,7 @@ internal class GrantedTree(
 
   fun available() = storageCall("directory_error") { StatFs(volumeRoot.absolutePath).availableBytes }
   fun absolute(path: String) = volumeRoot.absolutePath + "/" + child(base, path).trimEnd('/')
+  val prefixBytes get() = (absolute("") + "/").toByteArray().size
   fun blacklisted(path: String): Boolean {
     val location = absolute(path)
     return settings.blacklist.any {
@@ -154,7 +157,7 @@ internal class GrantedTree(
    * newly appeared .nomedia files and files in the directory chain.
    */
   fun resolve(path: String, create: Boolean, existing: Boolean): Entry? {
-    requireLocal(safePath(path) && absolute(path).toByteArray().size < 4096, "unsafe_path")
+    requireLocal(safeDestination(path, prefixBytes), "unsafe_path")
     requireLocal(!blacklisted(path), "blocked_path")
     checkGrant()
     var parent = ""

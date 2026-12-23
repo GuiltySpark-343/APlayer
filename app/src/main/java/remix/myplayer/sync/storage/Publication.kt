@@ -17,10 +17,11 @@ import java.util.UUID
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.ensureActive
 import remix.myplayer.sync.PhoneFailure
+import remix.myplayer.sync.PublicationProof
 import remix.myplayer.sync.Published
 import remix.myplayer.sync.SyncFile
 
-private fun identity(fd: FileDescriptor): Pair<Long, Long>? = try {
+internal fun identity(fd: FileDescriptor): Pair<Long, Long>? = try {
   val stat = Os.fstat(fd)
   if (stat.st_ino == 0L) null else stat.st_dev to stat.st_ino
 } catch (_: Exception) {
@@ -51,6 +52,7 @@ private class SizedOutput(
 
 private interface Temporary {
   val location: Uri
+  val mediaId: Long? get() = null
   fun publish(checkOwner: () -> Unit): Long?
   fun discard(checkOwner: () -> Unit)
 }
@@ -83,6 +85,7 @@ private fun GrantedTree.pending(path: String): Temporary? {
   requireLocal(initial.first.startsWith(seed.substringBeforeLast('.')) && initial.second == 1, "target_conflict")
   return object : Temporary {
     override val location = row
+    override val mediaId = ContentUris.parseId(row)
     private var releasing = false
 
     override fun publish(checkOwner: () -> Unit): Long {
@@ -150,7 +153,7 @@ private fun GrantedTree.temporary(path: String): Temporary {
 }
 
 internal suspend fun GrantedTree.publish(
-  file: SyncFile, path: String, copy: suspend (OutputStream) -> Unit
+  file: SyncFile, path: String, beforePublish: (Published) -> Unit, copy: suspend (OutputStream) -> Unit
 ): Published {
   val lyrics = file.kind == "lyrics"
   requireLocal(safePath(path) && path.extension() == file.format &&
@@ -189,6 +192,9 @@ internal suspend fun GrantedTree.publish(
             if (lyrics) "invalid_lyrics" else "invalid_audio")
         }
         resolve(path, create = false, existing = false)
+        coroutineContext.ensureActive()
+        val proof = PublicationProof(owner.first, owner.second, staged.mediaId)
+        beforePublish(Published(path, uri(path).toString(), absolutePath = absolute(path), proof = proof))
         coroutineContext.ensureActive()
         staged.publish(::checkOwner).also { published = true }
       }

@@ -51,6 +51,7 @@ import remix.myplayer.sync.SyncController
 import remix.myplayer.sync.SyncMode
 import remix.myplayer.sync.SyncUi
 import remix.myplayer.sync.SyncViewModel
+import remix.myplayer.sync.message
 import remix.myplayer.sync.musicPermission
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.widget.common.CommonAppBar
@@ -150,6 +151,33 @@ private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifi
       }
     }
 
+    val history = ui.history
+    if (ui.ready && history.interrupted) {
+      Panel(accent = true) {
+        Heading(if (history.initialized) R.string.sync_interrupted else R.string.sync_first_interrupted)
+        history.checkpoint?.let { counts ->
+          Text(stringResource(R.string.sync_interrupted_phase, stringResource(counts.phase.message())))
+          Hint(stringResource(R.string.sync_file_progress, stringResource(R.string.sync_to_phone),
+            counts.downloaded, counts.downloadsLeft))
+          Hint(stringResource(R.string.sync_file_progress, stringResource(R.string.sync_to_pc),
+            counts.uploaded, counts.uploadsLeft))
+        }
+        Hint(stringResource(R.string.sync_interrupted_hint))
+      }
+    }
+    if (ui.ready && history.indexIssues.isNotEmpty()) {
+      Panel {
+        history.indexIssues.groupingBy { it.reason }.eachCount().forEach { (reason, count) ->
+          val text = when (reason) {
+            "removed" -> R.string.sync_index_removed
+            "blocked_path" -> R.string.sync_index_blocked
+            "unmatched_lyrics" -> R.string.sync_index_unpaired
+            else -> R.string.sync_index_changed
+          }
+          Hint(stringResource(text, count))
+        }
+      }
+    }
     val computer = ui.connection.computer
     when {
       computer == null -> PairingPanel(ui, controller)
@@ -157,7 +185,6 @@ private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifi
         ComparisonPanel(ui, controller, receiveOnly = { confirm = Confirm.RECEIVE }, show = { sheet = it })
       }
       else -> {
-        val history = ui.history
         if (ui.result != null) {
           ResultPanel(ui, controller) { sheet = it }
         }
@@ -165,10 +192,7 @@ private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifi
         if (ui.ready) {
           val action = ui.primaryAction
           Panel(accent = history.interrupted) {
-            if (history.interrupted) {
-              Heading(if (history.initialized) R.string.sync_interrupted else R.string.sync_first_interrupted)
-              Hint(stringResource(R.string.sync_interrupted_hint))
-            } else if (ui.result == null) {
+            if (!history.interrupted && ui.result == null) {
               Heading(if (ui.daily) R.string.sync_daily else R.string.sync_ready)
               Hint(stringResource(if (ui.daily) R.string.sync_daily_hint else R.string.sync_ready_hint))
             }
@@ -176,8 +200,8 @@ private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifi
             if (action.transfers) OutlinedButton(onClick = { check(false) }, modifier = Modifier.fillMaxWidth()) {
               Text(stringResource(R.string.sync_check_only))
             }
-            if (ui.result == null && history.indexing.isNotEmpty()) {
-              Hint(stringResource(R.string.sync_waiting, history.indexing.size))
+            if (ui.result == null && history.pendingCount > 0) {
+              Hint(stringResource(R.string.sync_waiting, history.pendingCount))
               TextButton(onClick = controller::refreshIndex) { Text(stringResource(R.string.sync_refresh)) }
             }
           }

@@ -55,7 +55,9 @@ internal class SyncMedia(private val context: Context) {
     val ordinary = Media.SIZE + " > " + minimum
     if (minimum != MB || small.isEmpty()) return ordinary
     // Only numeric, verified MediaStore row IDs and exact byte sizes can enter the predicate.
-    val verified = small.entries.map { (id, size) -> "(${Media._ID} = $id AND ${Media.SIZE} = $size)" }
+    val verified = small.entries.map { (id, size) ->
+      "(${Media._ID} = $id AND ${Media.SIZE} = $size AND ${Media.IS_MUSIC} = 1)"
+    }
     fun combine(from: Int, end: Int): String {
       if (end - from == 1) return verified[from]
       val mid = (from + end) / 2

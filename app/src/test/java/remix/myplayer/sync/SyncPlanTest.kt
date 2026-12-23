@@ -93,6 +93,48 @@ class SyncPlanTest {
     assertEquals("初中/一.lrc", back.uploads.single().path)
   }
 
+  @Test fun commonAudioDoesNotGiveLyricsToAnotherVersionOnEitherReceiver() {
+    val alternate = music("初中/一.flac")
+    val lyric = words(a)
+    val down = plan(pc(a, lyric, b), local(a, alternate))
+    assertEquals(listOf(b), down.downloads.map { it.file })
+    assertTrue(down.review.any { it.path == lyric.relativePath && it.reason == "unmatched_lyrics" })
+    val up = plan(pc(a, alternate), local(a, lyric, b))
+    assertEquals(listOf(b), up.uploads.map { it.file })
+    assertTrue(up.review.any { it.path == lyric.relativePath && it.reason == "unmatched_lyrics" })
+    val restore = plan(pc(a, lyric), local(a, alternate), first.record(listOf(a, lyric), true))
+    assertTrue(restore.restore.isEmpty())
+    assertTrue(restore.review.any { it.path == lyric.relativePath })
+  }
+
+  @Test fun newAudioOnTheReceiverMustAlsoHaveAUniqueStemBeforeSendingLyrics() {
+    val alternate = music("初中/一.flac")
+    val lyric = words(a)
+    val items = arrayOf(a, alternate, lyric, b, words(b))
+    for (p in listOf(plan(pc(*items), local()), plan(pc(), local(*items)))) {
+      assertEquals(listOf(a, alternate, b, words(b)), (p.downloads + p.uploads).map { it.file })
+      assertTrue(p.review.any { it.path == lyric.relativePath })
+    }
+  }
+
+  @Test fun aRecordingInTheDestinationFolderAlsoMakesTheLyricAmbiguous() {
+    val recording = "初中/一.wav"
+    val phone = local(a, blocked = setOf(recording)).copy(occupied = setOf(a.relativePath, recording))
+    val p = plan(pc(a, words(a)), phone)
+    assertTrue(p.downloads.isEmpty())
+    assertTrue(p.review.any { it.path == "初中/一.lrc" })
+    assertTrue(p.uploads.isEmpty())
+  }
+
+  @Test fun oversizedUtf8ComponentsGoToReviewWhileValidSiblingsProceed() {
+    val valid = music("歌".repeat(83) + "ab.mp3")
+    val tooLong = music("歌".repeat(86) + ".mp3")
+    val longFolder = music("册".repeat(86) + "/song.mp3")
+    val p = plan(pc(tooLong, longFolder, valid, c), local())
+    assertEquals(listOf(valid, c), p.downloads.map { it.file })
+    assertEquals(setOf(tooLong.relativePath, longFolder.relativePath), p.review.map { it.path }.toSet())
+  }
+
   @Test fun contentDuplicatesTransferOnceCorrectingOnlyTheNewCopyExtension() {
     val track = music("music/name.mp3", target = "music/name.flac")
     val other = music("copy.mp3", track.relativePath)

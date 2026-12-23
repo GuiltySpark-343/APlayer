@@ -169,7 +169,7 @@ internal class SyncController @Inject constructor(
   private suspend fun synchronize(automatic: Boolean) {
     val original = state.value.connection
     val computer = original.computer ?: throw SyncProblem("pair_lost")
-    state.update { it.copy(preview = null, result = null, songs = emptyList()) }
+    state.update { it.copy(preview = null, result = null, songs = emptyList(), error = null) }
     val (engine, inspection) = try {
       inspect(original)
     } catch (e: IOException) {
@@ -239,7 +239,7 @@ internal class SyncController @Inject constructor(
     try {
       val result = engine.transfer(inspection, mode, ids)
       val visible = visibleSongs(state.value.history)
-      state.update { it.copy(result = result, songs = visible, preview = null) }
+      state.update { it.copy(result = result, songs = visible, preview = null, error = null) }
     } catch (e: Exception) {
       if (inspection.history != state.value.history || (e is SyncProblem && e.reason == "check_again")) {
         state.update { it.copy(preview = null) }

@@ -63,10 +63,15 @@ class AndroidPhoneLibrary(
     }
   }
 
-  override suspend fun save(file: SyncFile, path: String, copy: suspend (OutputStream) -> Unit) =
-    withContext(Dispatchers.IO) { directory().publish(file, path, copy) }
+  override suspend fun save(file: SyncFile, path: String, beforePublish: (Published) -> Unit,
+                            copy: suspend (OutputStream) -> Unit) =
+    withContext(Dispatchers.IO) { directory().publish(file, path, beforePublish, copy) }
 
   override suspend fun index(file: Published) = withContext(Dispatchers.IO) {
     storageCall("read_error") { directory().index(file) }
+  }
+
+  override suspend fun index(entry: ImportEntry) = withContext(Dispatchers.IO) {
+    storageCall("read_error") { directory().index(entry.local, entry) }
   }
 }

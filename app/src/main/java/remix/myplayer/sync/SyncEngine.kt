@@ -76,9 +76,43 @@ class SyncEngine(
     val status = status()
     val remote = manifest(status)
     val mobile = scan()
-    val history = read()
-    return Inspection(scope, status, remote, mobile, SyncPlanner.compare(remote, mobile, history), history)
+    val previous = read()
+    val recovered = recover(previous, mobile, remote.files)
+    val plan = SyncPlanner.compare(remote, mobile, recovered)
+    val history = recovered.copy(checkpoint = recovered.checkpoint?.recheck(plan, recovered.batch, remote))
+    if (history != previous) write(history)
+    return Inspection(scope, status, remote, mobile, plan, history)
   }
+
+  private fun SyncHistory.published(entry: ImportEntry, source: List<SyncFile>) =
+    record(listOf(entry.source), false, source).copy(
+      publishing = null, indexing = indexing + entry, additions = additions + entry,
+      checkpoint = checkpoint?.downloadedOne()
+    )
+
+  private fun recover(history: SyncHistory, mobile: PhoneSnapshot, source: List<SyncFile>): SyncHistory {
+    if (history.pendingCount == 0) return history
+    val imports = LocalImports(mobile)
+    val candidate = history.publishing
+    // An intention alone never grants a small-file exception or lyric link. The new name
+    // and bytes must exist, and the Android indexer checks ownership before registration.
+    val recovered = if (candidate != null && imports.problem(candidate) == null) history.published(candidate, source)
+      else history.copy(publishing = null)
+    // A removed item may be selected for manual restore directly from this inspection.
+    // Drop its old pending receipt before accepting another at the same target.
+    val rejected = recovered.indexing.mapNotNull { entry ->
+      imports.problem(entry)?.let { entry to Note(entry.local.path, it) }
+    }.toMap()
+    return if (rejected.isEmpty()) recovered else recovered.finishIndex(emptyMap(), rejected)
+  }
+
+  private fun SyncHistory.finishIndex(
+    committed: Map<ImportEntry, ImportEntry>, rejected: Map<ImportEntry, Note>
+  ) = copy(
+    indexing = indexing.filterNot { it in committed || it in rejected },
+    additions = additions.filterNot { it in rejected }.map { committed[it] ?: it },
+    indexIssues = (indexIssues + rejected.values).distinct()
+  )
 
   suspend fun cancelBatch() {
     val current = status()
@@ -128,11 +162,7 @@ class SyncEngine(
     if (plan.initial && !first) throw SyncProblem("confirmation_required")
     if (!plan.initial && first) throw SyncProblem("already_linked")
     if (read() != preview.history) throw SyncProblem("check_again")
-    val downloads = if (mode == SyncMode.RESTORE) {
-      plan.restore.filter { item ->
-        restoreIds == null || item.file.id in restoreIds || item.file.audioId in restoreIds
-      }
-    } else plan.downloads
+    val downloads = plan.receiving(mode, restoreIds)
     val uploads = if (mode == SyncMode.JOIN) plan.uploads else emptyList()
 
     // The user may leave a confirmation open while editing the folder or granting desktop access.
@@ -146,19 +176,25 @@ class SyncEngine(
     val pending = if (first) remaining(checked, uploads) else emptyList()
     currentCoroutineContext().ensureActive()
     val previous = preview.history
-    var added = if (previous.interrupted) previous.additions else previous.indexing
-    write(previous.copy(interrupted = true, problem = null, additions = added))
+    val added = if (previous.interrupted) previous.additions else previous.indexing
+    val prior = previous.checkpoint?.takeIf { it.mode == mode }
+    val checkpoint = TransferCheckpoint(mode, TransferCheckpoint.nextPhase(downloads.size, uploads.size),
+      prior?.downloaded ?: 0, downloads.size, prior?.uploaded ?: 0, uploads.size, restoreIds)
+    write(previous.copy(interrupted = true, problem = null, additions = added,
+      checkpoint = checkpoint, indexIssues = emptyList()))
     try {
+      val tracks = preview.remote.files.filter { it.kind == "audio" }.associate { it.id to it.sha256 }
       downloads.forEachIndexed { i, item ->
         currentCoroutineContext().ensureActive()
         val report = reporter(SyncPhase.DOWNLOAD, i, downloads.size, item)
-        val published = phone.save(item.file, item.path) { stream ->
+        val owner = tracks[item.file.audioId]
+        val published = phone.save(item.file, item.path, beforePublish = { pending ->
+          write(read().copy(publishing = ImportEntry(item.file, pending, owner)))
+        }) { stream ->
           remote.download(item.file, checked.version, stream, report)
         }
-        val entry = ImportEntry(item.file, published)
-        added = added + entry
-        val latest = read().record(listOf(item.file), false, preview.remote.files)
-        write(latest.copy(indexing = latest.indexing + entry, additions = added))
+        val entry = ImportEntry(item.file, published.copy(mediaId = null), owner)
+        write(read().published(entry, preview.remote.files))
       }
 
       if (pending.isNotEmpty()) {
@@ -173,17 +209,21 @@ class SyncEngine(
             remote.upload(receipt.id, slot, stream, item.proposal(), report)
           }
           if (result.id != receipt.id || slot !in result.completed) throw SyncProblem("check_again")
+          val latest = read()
+          write(latest.copy(checkpoint = latest.checkpoint?.uploadedOne()))
         }
       }
 
-      refreshIndex()
+      val now = if (first || downloads.isNotEmpty()) scan() else local
+      refreshIndex(now)
       currentCoroutineContext().ensureActive()
       val fresh = if (first || downloads.isNotEmpty()) {
+        val latest = read()
+        write(latest.copy(checkpoint = latest.checkpoint?.copy(phase = SyncPhase.VERIFY)))
         progress(SyncProgress(SyncPhase.VERIFY))
         val after = status()
         if (after.libraryId != preview.status.libraryId) throw SyncProblem("check_again")
         val list = if (after.version == preview.remote.version) preview.remote else manifest(after)
-        val now = scan()
         verifyWritten(downloads, now.files)
         verifyWritten(uploads, list.files)
         list to now
@@ -195,7 +235,7 @@ class SyncEngine(
       val updated = read().record(baseline, true, fresh.first.files)
       // A skipped conflict is not a new track if the phone version later disappears.
       val observed = if (mode == SyncMode.RESTORE) updated else updated.observed(preview.remote.files)
-      val completed = observed.copy(batch = null, interrupted = false, problem = null)
+      val completed = observed.copy(batch = null, interrupted = false, problem = null, checkpoint = null)
       write(completed)
       return SyncResult(downloads.count { it.audio }, uploads.count { it.audio },
         (downloads + uploads).count { !it.audio }, completed.indexing.size, completed.additions,
@@ -226,18 +266,39 @@ class SyncEngine(
 
   // May be retried offline. Publication is never repeated just because MediaStore was slow.
   suspend fun refreshIndex(): SyncHistory {
+    val previous = read()
+    if (previous.pendingCount == 0) return previous
+    val now = scan()
+    if (previous.publishing != null) write(recover(previous, now, emptyList()))
+    return refreshIndex(now)
+  }
+
+  private suspend fun refreshIndex(now: PhoneSnapshot): SyncHistory {
     val queue = read().indexing
+    if (queue.isEmpty()) return read()
+    val imports = LocalImports(now)
     val committed = mutableMapOf<ImportEntry, ImportEntry>()
+    val rejected = mutableMapOf<ImportEntry, Note>()
     try {
       queue.forEachIndexed { i, entry ->
         currentCoroutineContext().ensureActive()
         progress(SyncProgress(SyncPhase.INDEX, i + 1, queue.size, entry.local.path))
+        val problem = imports.problem(entry)
+        if (problem != null) {
+          rejected[entry] = Note(entry.local.path, problem)
+          return@forEachIndexed
+        }
         val indexed = try {
-          if (entry.source.kind == "audio") {
-            val local = phone.index(entry.local)
-            if (local.mediaId == null) return@forEachIndexed
-            entry.copy(local = local)
-          } else entry
+          val local = phone.index(entry)
+          if (local.path != entry.local.path || local.uri != entry.local.uri) throw PhoneFailure("source_changed")
+          if (entry.source.kind == "audio" && local.mediaId == null) return@forEachIndexed
+          entry.copy(local = local)
+        } catch (failure: PhoneFailure) {
+          if (failure.reason in setOf("source_changed", "target_conflict", "blocked_path", "unsafe_path",
+              "unmatched_lyrics", "invalid_audio", "invalid_lyrics", "length_mismatch")) {
+            rejected[entry] = Note(entry.local.path, failure.reason)
+          }
+          return@forEachIndexed
         } catch (_: IOException) {
           return@forEachIndexed
         }
@@ -245,12 +306,8 @@ class SyncEngine(
         committed[entry] = indexed
       }
     } finally {
-      if (committed.isNotEmpty()) {
-        val latest = read()
-        write(latest.copy(
-          indexing = latest.indexing.filterNot { it in committed },
-          additions = latest.additions.map { committed[it] ?: it }
-        ))
+      if (committed.isNotEmpty() || rejected.isNotEmpty()) {
+        write(read().finishIndex(committed, rejected))
       }
     }
     return read()

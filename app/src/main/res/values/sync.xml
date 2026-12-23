@@ -86,6 +86,12 @@
   <string name="sync_batch_cancel">End previous batch and recheck</string>
   <string name="sync_interrupted">Previous sync interrupted</string>
   <string name="sync_first_interrupted">Initial sync interrupted</string>
+  <string name="sync_interrupted_phase">Interrupted during %1$s</string>
+  <string name="sync_file_progress">%1$s · %2$d files completed, %3$d remaining</string>
+  <string name="sync_index_removed">%1$d files were removed before indexing. Recheck to review restore options.</string>
+  <string name="sync_index_changed">%1$d files changed before indexing. The current files were left untouched.</string>
+  <string name="sync_index_blocked">%1$d hidden or non-music files were skipped during indexing.</string>
+  <string name="sync_index_unpaired">%1$d lyrics could no longer be matched to their original songs. No links were added.</string>
   <string name="sync_interrupted_hint">Completed files are safe. Recheck to continue with the remaining items.</string>
   <string name="sync_done">Sync complete</string>
   <string name="sync_current">No new music to download</string>

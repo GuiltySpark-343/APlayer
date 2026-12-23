@@ -42,7 +42,7 @@ internal fun GrantedTree.read(uri: android.net.Uri): FileInputStream =
     resolver.openFileDescriptor(uri, "r") ?: throw PhoneFailure("read_error")
   )
 
-private suspend fun GrantedTree.inspect(entry: Entry, row: Indexed?, hashOnly: Boolean): SyncFile {
+internal suspend fun GrantedTree.inspect(entry: Entry, row: Indexed?, hashOnly: Boolean): SyncFile {
   val path = entry.path
   val document = uri(path)
   val id = document.toString()
@@ -78,6 +78,7 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
   val pending = ArrayDeque<String>()
   val candidates = mutableListOf<SyncFile>()
   val occupied = sortedSetOf<String>()
+  val directories = sortedSetOf<String>()
   val blocked = blockedPaths().toSortedSet()
   val privateStems = mutableSetOf<String>()
   val issues = mutableListOf<RemoteIssue>()
@@ -109,7 +110,10 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
         blocked += path
         continue
       }
-      if (entry.directory) pending.add(path) else occupied += path
+      if (entry.directory) {
+        directories += path
+        pending.add(path)
+      } else occupied += path
       val row = indexed[path]
       val hidden = excludedFolder || path.substringAfterLast('/').startsWith('.') ||
         blacklisted(path) || excluded(row)
@@ -170,5 +174,5 @@ internal suspend fun GrantedTree.snapshot(progress: (Int) -> Unit): PhoneSnapsho
   }
   checkGrant()
   return PhoneSnapshot(matched, occupied, blocked, available(), complete,
-    issues.sortedWith(compareBy({ it.relativePath }, { it.code })))
+    issues.sortedWith(compareBy({ it.relativePath }, { it.code })), directories, prefixBytes)
 }

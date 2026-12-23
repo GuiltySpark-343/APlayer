@@ -7,6 +7,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -72,9 +73,11 @@ class SyncEngineTest {
     override suspend fun scan(progress: (Int) -> Unit) =
       local(*mobile.toTypedArray()).copy(freeBytes = space)
     override fun open(file: SyncFile) = ByteArrayInputStream(byteArrayOf(1))
-    override suspend fun save(file: SyncFile, path: String, copy: suspend (OutputStream) -> Unit): Published {
+    override suspend fun save(file: SyncFile, path: String, beforePublish: (Published) -> Unit,
+                              copy: suspend (OutputStream) -> Unit): Published {
       check(mobile.none { it.relativePath == path })
       copy(ByteArrayOutputStream())
+      beforePublish(Published(path, "test://$path"))
       mobile.add(file.copy(relativePath = path))
       saved.add(path)
       return Published(path, "test://$path")
@@ -187,6 +190,44 @@ class SyncEngineTest {
     assertTrue(phases.any { it.phase == SyncPhase.DOWNLOAD })
   }
 
+  private fun assertInterruptedFiles(phase: SyncPhase, downloaded: Int, downloadsLeft: Int,
+                                     uploaded: Int, uploadsLeft: Int) {
+    val saved = Json.decodeFromString<SyncHistory>(Json.encodeToString(history))
+    val counts = saved.checkpoint ?: error("Missing persisted file counts")
+    assertEquals(phase, counts.phase)
+    assertEquals(downloaded, counts.downloaded)
+    assertEquals(downloadsLeft, counts.downloadsLeft)
+    assertEquals(uploaded, counts.uploaded)
+    assertEquals(uploadsLeft, counts.uploadsLeft)
+  }
+
+  @Test fun aDownloadFailurePersistsBothDirectionsAndRecheckCountsNewFilesWithoutSending() = runBlocking {
+    desktop.add(words(a))
+    failure = words(a).id
+    assertThrows(IOException::class.java) { runBlocking { engine().transfer(engine().inspect(), SyncMode.JOIN) } }
+    assertInterruptedFiles(SyncPhase.DOWNLOAD, 1, 1, 0, 1)
+    desktop.add(d)
+    failure = null
+    val preview = engine().inspect()
+    assertInterruptedFiles(SyncPhase.DOWNLOAD, 1, 2, 0, 1)
+    assertTrue(sent.isEmpty())
+    assertEquals(listOf(a.relativePath), saved)
+    engine().transfer(preview, SyncMode.JOIN)
+    assertFalse(history.interrupted)
+    assertNull(history.problem)
+    assertNull(history.checkpoint)
+  }
+
+  @Test fun anUploadFailureCountsCompletedDownloadsAndOnlyTheUnsentSlots() = runBlocking {
+    mobile.add(d)
+    failure = d.relativePath
+    assertThrows(IOException::class.java) { runBlocking { engine().transfer(engine().inspect(), SyncMode.JOIN) } }
+    assertInterruptedFiles(SyncPhase.UPLOAD, 1, 0, 1, 1)
+    engine().inspect()
+    assertInterruptedFiles(SyncPhase.UPLOAD, 1, 0, 1, 1)
+    assertEquals(listOf(0), sent)
+  }
+
   @Test fun cancellationLeavesTheInitialConsentPending() {
     cancelOn = a.id
     assertThrows(CancellationException::class.java) {
@@ -233,7 +274,9 @@ class SyncEngineTest {
     assertThrows(IOException::class.java) { runBlocking { engine().transfer(engine().inspect(), SyncMode.JOIN) } }
     assertFalse(history.initialized)
     crashAfterUpload = false
-    engine().transfer(engine().inspect(), SyncMode.JOIN)
+    val next = engine().inspect()
+    assertInterruptedFiles(SyncPhase.UPLOAD, 1, 0, 1, 0)
+    engine().transfer(next, SyncMode.JOIN)
     assertEquals(listOf(0), sent)
     assertTrue(history.initialized)
     assertNull(history.batch)
@@ -266,6 +309,104 @@ class SyncEngineTest {
     assertTrue(refreshed.indexing.isEmpty())
     assertEquals(2L, refreshed.additions.single().local.mediaId)
     assertEquals(listOf(a.relativePath), saved)
+  }
+
+  @Test fun replacingAPendingSongWithEqualLengthBytesNeverExemptsTheReplacement() = runBlocking {
+    indexed = false
+    engine().transfer(engine().inspect(), SyncMode.RECEIVE)
+    val replacement = a.copy(sha256 = sha("replacement"))
+    mobile[mobile.indexOf(a)] = replacement
+    indexed = true
+    val refreshed = engine().refreshIndex()
+    assertTrue(added.isEmpty())
+    assertTrue(refreshed.indexing.isEmpty())
+    assertTrue(refreshed.additions.isEmpty())
+    assertEquals("source_changed", refreshed.indexIssues.single().reason)
+    val next = engine().inspect().plan
+    assertTrue(next.downloads.isEmpty())
+    assertTrue(next.review.any { it.path == a.relativePath })
+    assertTrue(replacement in mobile)
+  }
+
+  @Test fun removingAPendingSongLeavesOnlyManualRestoreEvenIfTheMediaRowLingers() = runBlocking {
+    indexed = false
+    engine().transfer(engine().inspect(), SyncMode.RECEIVE)
+    mobile.remove(a)
+    indexed = true
+    val refreshed = engine().refreshIndex()
+    assertTrue(refreshed.indexing.isEmpty())
+    assertTrue(refreshed.additions.isEmpty())
+    assertEquals("removed", refreshed.indexIssues.single().reason)
+    assertTrue(added.isEmpty())
+    val next = engine().inspect().plan
+    assertTrue(next.downloads.isEmpty())
+    assertEquals(a, next.restore.single().file)
+  }
+
+  @Test fun aDifferentSongWithTheSameNameCannotInheritAPendingLyric() = runBlocking {
+    val lyric = words(b)
+    desktop.add(lyric)
+    val worker = engine { entry ->
+      if (entry.source == lyric) throw IOException("link failed")
+      added.add(entry)
+    }
+    assertThrows(IOException::class.java) { runBlocking { worker.transfer(worker.inspect(), SyncMode.RECEIVE) } }
+    mobile[mobile.indexOf(b)] = b.copy(sha256 = sha("edited"))
+    val refreshed = engine().refreshIndex()
+    assertTrue(refreshed.indexing.isEmpty())
+    assertEquals(listOf(a), added.map { it.source })
+  }
+
+  @Test fun restoringARemovedPendingFileDoesNotIndexTwoCopies() = runBlocking {
+    indexed = false
+    engine().transfer(engine().inspect(), SyncMode.RECEIVE)
+    mobile.remove(a)
+    val check = engine().inspect()
+    assertTrue(check.history.indexing.isEmpty())
+    assertEquals(a, check.plan.restore.single().file)
+    indexed = true
+    val restored = engine().transfer(check, SyncMode.RESTORE, setOf(a.id))
+    assertEquals(listOf(a), restored.additions.map { it.source })
+    assertEquals(listOf(a), added.map { it.source })
+  }
+
+  private class ProcessDeath : Error()
+
+  private fun stopBeforeRecording(target: SyncFile) {
+    val worker = SyncEngine(server, phone, { history }, { next ->
+      if (next.indexing.any { it.source == target }) throw ProcessDeath()
+      history = next
+    }, binding)
+    assertThrows(ProcessDeath::class.java) { runBlocking { worker.transfer(worker.inspect(), SyncMode.RECEIVE) } }
+  }
+
+  @Test fun deathAfterPublicationRecoversOnlyTheDownloadedSongAndNeverTheCommonSmallFile() = runBlocking {
+    stopBeforeRecording(a)
+    assertTrue(a in mobile)
+    engine().transfer(engine().inspect(), SyncMode.RECEIVE)
+    assertEquals(listOf(a), added.map { it.source })
+    assertEquals(listOf(a.relativePath), saved)
+    assertEquals(2L, history.additions.single().local.mediaId)
+  }
+
+  @Test fun deathBeforeRecordingALyricRecoversItsLinkWithoutCopyingAgain() = runBlocking {
+    val lyric = words(b)
+    desktop.add(lyric)
+    stopBeforeRecording(lyric)
+    assertTrue(lyric in mobile)
+    engine().transfer(engine().inspect(), SyncMode.RECEIVE)
+    assertEquals(listOf(a, lyric), added.map { it.source })
+    assertEquals(listOf(a.relativePath, lyric.relativePath), saved)
+  }
+
+  @Test fun deathAfterPublicationCannotAdoptAnEditedFileOnRestart() = runBlocking {
+    stopBeforeRecording(a)
+    val replacement = a.copy(sha256 = sha("edited"))
+    mobile[mobile.indexOf(a)] = replacement
+    engine().transfer(engine().inspect(), SyncMode.RECEIVE)
+    assertTrue(added.isEmpty())
+    assertEquals(listOf(a.relativePath), saved)
+    assertTrue(replacement in mobile)
   }
 
   @Test fun aNewDailySongDoesNotAccidentallyReachTheDesktop() = runBlocking {

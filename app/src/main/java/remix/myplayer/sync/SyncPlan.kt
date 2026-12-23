@@ -3,6 +3,9 @@ package remix.myplayer.sync
 import java.io.IOException
 import java.util.Locale
 import kotlinx.serialization.Serializable
+import remix.myplayer.sync.storage.extension
+import remix.myplayer.sync.storage.formats
+import remix.myplayer.sync.storage.safeDestination
 
 class SyncProblem(val reason: String) : IOException(reason)
 
@@ -19,7 +22,7 @@ data class Note(val path: String, val reason: String)
 data class PendingBatch(val id: String, val slots: List<Transfer>)
 
 @Serializable
-data class ImportEntry(val source: SyncFile, val local: Published)
+data class ImportEntry(val source: SyncFile, val local: Published, val audioHash: String? = null)
 
 @Serializable
 data class SyncHistory(
@@ -32,8 +35,13 @@ data class SyncHistory(
   val indexing: List<ImportEntry> = emptyList(),
   val additions: List<ImportEntry> = emptyList(),
   val problem: String? = null,
-  val interrupted: Boolean = false
+  val interrupted: Boolean = false,
+  val publishing: ImportEntry? = null,
+  val checkpoint: TransferCheckpoint? = null,
+  val indexIssues: List<Note> = emptyList()
 ) {
+  val pendingCount get() = indexing.size + if (publishing != null) 1 else 0
+
   fun observed(files: List<SyncFile>): SyncHistory {
     val audioById = files.filter { it.kind == "audio" }.associate { it.id to it.sha256 }
     return copy(seen = seen + files.map { file ->
@@ -159,11 +167,12 @@ object SyncPlanner {
     val matched = mutableListOf<SyncFile>()
     val blocked = phone.blocked.map { it.trimEnd('/').key() }.toSet()
     val occupied = phone.occupied.map { it.key() }.toSet() + mobile.paths.keys
+    val directories = phone.directories.associateBy { it.key() }
     val pcOccupied = pc.paths.keys + remote.issues.map { it.relativePath.key() }
     val conflictPhones = mutableSetOf<String>()
     val first = !history.initialized
     val versions = linkedMapOf<String, SongVersions>()
-    val taken = (occupied + pcOccupied + (remote.files + phone.files).map { it.targetPath.key() })
+    val taken = (occupied + directories.keys + pcOccupied + (remote.files + phone.files).map { it.targetPath.key() })
       .mapTo(mutableSetOf()) { it.substringBeforeLast('.') }
 
     fun excluded(path: String): Boolean {
@@ -177,8 +186,12 @@ object SyncPlanner {
       val occupiedPaths = if (sending) pcOccupied else occupied
       val reason = when {
         excluded(if (sending) file.relativePath else dest) -> "hidden"
-        !valid(dest) -> "invalid_name"
+        !valid(dest) || (!sending && !safeDestination(dest, phone.prefixBytes)) -> "invalid_name"
         name in index.collisions -> "target_conflict"
+        !sending && name in directories -> "occupied"
+        !sending && parents(dest).any { parent ->
+          directories[parent.key()]?.let { it != parent } == true
+        } -> "target_conflict"
         name in occupiedPaths || parents(name).any { it in occupiedPaths } -> "occupied"
         else -> null
       }
@@ -286,8 +299,9 @@ object SyncPlanner {
     skipped.addAll(phone.issues.map { Note(it.relativePath, it.code) })
     skipped.addAll(remote.issues.filter { it.code != "extension_mismatch" }.map { Note(it.relativePath, it.code) })
 
-    // Different audio extensions can share a stem. Never race two lyrics to one destination.
-    fun resolve(items: List<Transfer>): List<Transfer> {
+    // The receiver must have exactly one song for this sibling LRC, including newly planned files.
+    fun resolve(items: List<Transfer>, source: Index, receiver: Index, existing: Set<String>): List<Transfer> {
+      if (items.isEmpty()) return emptyList()
       val byName = items.groupBy { it.path.key() }
       val invalid = mutableSetOf<String>()
       for (name in byName.keys) {
@@ -298,20 +312,28 @@ object SyncPlanner {
           }
         }
       }
-      val proposed = items.filter { it.audio }.mapTo(hashSetOf()) { it.file.id }
       val safe = byName.mapNotNull { (name, group) ->
         if (name in invalid || group.map { it.file.sha256 }.distinct().size > 1) {
           review.add(Note(group.first().path, "target_conflict"))
           null
         } else group.first()
       }
-      val retained = safe.filter { it.audio }.mapTo(hashSetOf()) { it.file.id }
-      return safe.filter { it.audio || it.file.audioId !in proposed || it.file.audioId in retained }
-        .sortedBy { if (it.audio) 0 else 1 }
+      val planned = safe.filter { it.audio }.associate { it.path.key() to it.file.sha256 }
+      val audioPaths = (existing.filter { it.extension() in formats } + planned.keys)
+        .groupBy { it.substringBeforeLast('.') }
+      val sourceHashes = source.songs.associate { it.id to it.sha256 }
+      return safe.filter { item ->
+        if (item.audio) return@filter true
+        val owner = audioPaths[item.path.key().substringBeforeLast('.')]?.singleOrNull()
+        val hash = planned[owner] ?: receiver.paths[owner]?.sha256
+        val unique = hash != null && hash == sourceHashes[item.file.audioId]
+        if (!unique) review.add(Note(item.path, "unmatched_lyrics"))
+        unique
+      }.sortedBy { if (it.audio) 0 else 1 }
     }
-    val down = resolve(downloads)
-    val up = resolve(uploads)
-    val recovery = resolve(restore)
+    val down = resolve(downloads, pc, mobile, occupied)
+    val up = resolve(uploads, mobile, pc, pcOccupied)
+    val recovery = resolve(restore, pc, mobile, occupied)
     return SyncPlan(first, pc.audio.size, mobile.audio.size,
       pc.songs.size - pc.audio.size, mobile.songs.size - mobile.audio.size, (pc.audio.keys intersect mobile.audio.keys).size,
       uniqueLocal.size, down, up, recovery, review.toList(), skipped.toList(), matched, versions.values.toList(),

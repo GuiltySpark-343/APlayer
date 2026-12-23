@@ -1,5 +1,6 @@
 package remix.myplayer.sync
 
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.provider.MediaStore
 import kotlinx.coroutines.CoroutineStart
@@ -82,5 +83,20 @@ class SyncMediaTest : SyncAndroidTest() {
     media.remember(ImportEntry(file, published))
     media.remember(ImportEntry(file.copy(size = 1250000L), published))
     assertFalse(media.sizeFilter(1048576).contains("$id = 150"))
+  }
+
+  @Test fun aSmallFileExceptionCannotAdmitARecordingOrAnUnclassifiedRow() {
+    val media = SyncMedia(context)
+    media.remember(ImportEntry(file, published))
+    val music = MediaStore.Audio.Media.IS_MUSIC
+    SQLiteDatabase.create(null).use { db ->
+      db.execSQL("CREATE TABLE tracks ($id INTEGER, $size INTEGER, $music INTEGER)")
+      db.execSQL("INSERT INTO tracks VALUES (150, 889521, 0), (150, 889521, NULL), (150, 889521, 1)")
+      db.rawQuery("SELECT $music FROM tracks WHERE " + media.sizeFilter(1048576), null).use { rows ->
+        assertEquals(1, rows.count)
+        assertTrue(rows.moveToFirst())
+        assertEquals(1, rows.getInt(0))
+      }
+    }
   }
 }
