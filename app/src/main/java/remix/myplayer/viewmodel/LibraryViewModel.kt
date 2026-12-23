@@ -117,6 +117,12 @@ class LibraryViewModel @Inject constructor(
     if (hasPermission) {
       fetchMedia()
     }
+    // The activity's library outlives the sync screen and can receive background completions.
+    viewModelScope.launch {
+      settingPrefs.syncMedia.changes.collect {
+        if (PermissionUtil.hasNecessaryPermission()) fetchMedia()
+      }
+    }
   }
 
   fun insertPlayList(name: String, onSuccess: (Long) -> Unit) {

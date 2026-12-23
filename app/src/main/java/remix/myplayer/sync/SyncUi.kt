@@ -1,6 +1,11 @@
 package remix.myplayer.sync
 
+import remix.myplayer.R
 import remix.myplayer.data.model.audio.Song
+
+internal enum class SyncAction(val label: Int, val transfers: Boolean = false) {
+  CHECK(R.string.sync_check_first), RETRY(R.string.sync_retry), DOWNLOAD(R.string.sync_go, true)
+}
 
 internal data class SyncUi(
   val loaded: Boolean = false,
@@ -14,12 +19,16 @@ internal data class SyncUi(
   val songs: List<Song> = emptyList(),
   val progress: SyncProgress? = null,
   val error: String? = null,
-  val revision: Long = 0,
   val foreground: Boolean = false
 ) {
   val busy get() = progress != null
   val ready get() = connection.computer != null && connection.tree != null
   val daily get() = ready && history.initialized
+  val primaryAction get() = when {
+    history.interrupted -> SyncAction.RETRY
+    daily -> SyncAction.DOWNLOAD
+    else -> SyncAction.CHECK
+  }
   val deviceCode get() = connection.computer?.deviceId?.take(8)
 
   // A preview left behind in Settings cannot stand in for a new tap on the Songs tab.

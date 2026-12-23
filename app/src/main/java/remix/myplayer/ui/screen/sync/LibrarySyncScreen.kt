@@ -56,7 +56,6 @@ import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.widget.common.CommonAppBar
 import remix.myplayer.util.MusicUtil
 import remix.myplayer.util.Util
-import remix.myplayer.viewmodel.libraryViewModel
 
 internal enum class Sheet { DETAILS, ADDITIONS, RESTORE }
 
@@ -69,14 +68,10 @@ internal fun playAdditionIntent(song: Song) = MusicUtil.makeCmdIntent(Command.PL
 internal fun LibrarySyncScreen(automatic: Boolean) {
   val controller = hiltViewModel<SyncViewModel>().sync
   val ui by controller.ui.collectAsStateWithLifecycle()
-  val library = libraryViewModel
   var entered by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(Unit) {
     if (!entered || !ui.loaded) controller.enter(automatic && !entered)
     entered = true
-  }
-  LaunchedEffect(ui.revision) {
-    if (ui.revision > 0) library.fetchMedia()
   }
 
   val theme = LocalTheme.current
@@ -165,24 +160,20 @@ private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifi
         val history = ui.history
         if (ui.result != null) {
           ResultPanel(ui, controller) { sheet = it }
-        } else if (history.interrupted) {
-          Panel(accent = true) {
-            Heading(if (history.initialized) R.string.sync_interrupted else R.string.sync_first_interrupted)
-            Hint(stringResource(R.string.sync_interrupted_hint))
-            PrimaryAction(R.string.sync_retry) { check(ui.daily) }
-          }
         }
 
         if (ui.ready) {
-          Panel {
-            if (ui.result == null) {
+          val action = ui.primaryAction
+          Panel(accent = history.interrupted) {
+            if (history.interrupted) {
+              Heading(if (history.initialized) R.string.sync_interrupted else R.string.sync_first_interrupted)
+              Hint(stringResource(R.string.sync_interrupted_hint))
+            } else if (ui.result == null) {
               Heading(if (ui.daily) R.string.sync_daily else R.string.sync_ready)
               Hint(stringResource(if (ui.daily) R.string.sync_daily_hint else R.string.sync_ready_hint))
             }
-            if (!history.interrupted) {
-              PrimaryAction(if (ui.daily) R.string.sync_go else R.string.sync_check_first) { check(ui.daily) }
-            }
-            if (ui.daily) OutlinedButton(onClick = { check(false) }, modifier = Modifier.fillMaxWidth()) {
+            PrimaryAction(action.label) { check(action.transfers) }
+            if (action.transfers) OutlinedButton(onClick = { check(false) }, modifier = Modifier.fillMaxWidth()) {
               Text(stringResource(R.string.sync_check_only))
             }
             if (ui.result == null && history.indexing.isNotEmpty()) {

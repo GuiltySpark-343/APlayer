@@ -7,11 +7,21 @@ import android.util.AtomicFile
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.serialization.json.Json
 import remix.myplayer.util.Constants.MB
 
 /** Local playback links survive disconnecting the computer. No changes to the playback database. */
 internal class SyncMedia(private val context: Context) {
+  private val updates = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+  val changes = updates.asSharedFlow()
+
+  // One library refresh per batch, after publishing the verified small-file exceptions.
+  fun notifyChanged() {
+    updates.tryEmit(Unit)
+  }
+
   private val folder = File(context.noBackupFilesDir, "sync-media")
   private val sizes = AtomicFile(File(folder, "small.json"))
   private val small by lazy {

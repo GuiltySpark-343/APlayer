@@ -221,10 +221,14 @@ internal class SyncController @Inject constructor(
   }
 
   fun refreshIndex() = run(foreground = true) {
-    val history = engine(state.value.connection).refreshIndex()
+    val history = try {
+      engine(state.value.connection).refreshIndex()
+    } finally {
+      settings.syncMedia.notifyChanged()
+    }
     val visible = visibleSongs(history)
     state.update {
-      it.copy(history = history, revision = it.revision + 1, songs = visible, preview = null,
+      it.copy(history = history, songs = visible, preview = null,
         result = it.result?.copy(waiting = history.indexing.size, additions = history.additions))
     }
   }
@@ -235,12 +239,14 @@ internal class SyncController @Inject constructor(
     try {
       val result = engine.transfer(inspection, mode, ids)
       val visible = visibleSongs(state.value.history)
-      state.update { it.copy(result = result, songs = visible, preview = null, revision = it.revision + 1) }
+      state.update { it.copy(result = result, songs = visible, preview = null) }
     } catch (e: Exception) {
       if (inspection.history != state.value.history || (e is SyncProblem && e.reason == "check_again")) {
-        state.update { it.copy(preview = null, revision = it.revision + 1) }
+        state.update { it.copy(preview = null) }
       }
       throw e
+    } finally {
+      if (inspection.history != state.value.history) settings.syncMedia.notifyChanged()
     }
   }
 

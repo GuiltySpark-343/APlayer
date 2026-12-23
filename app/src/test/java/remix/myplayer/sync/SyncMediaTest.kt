@@ -2,6 +2,11 @@ package remix.myplayer.sync
 
 import android.net.Uri
 import android.provider.MediaStore
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -19,6 +24,18 @@ class SyncMediaTest : SyncAndroidTest() {
   private val file = music(published.path, size = 889521L)
   private val size = MediaStore.Audio.Media.SIZE
   private val id = MediaStore.Audio.Media._ID
+
+  @Test fun libraryCanReceiveBatchCompletionEvenWithoutASyncScreen() = runBlocking {
+    val media = SyncMedia(context)
+    val refresh = async(start = CoroutineStart.UNDISPATCHED) {
+      media.changes.first()
+      media.sizeFilter(1048576)
+    }
+    media.remember(ImportEntry(file, published))
+    assertFalse(refresh.isCompleted)
+    media.notifyChanged()
+    assertTrue(withTimeout(2000) { refresh.await() }.contains("$id = 150 AND $size = 889521"))
+  }
 
   @Test fun explicitlyPlayingAnAdditionIsAUserLibraryClickAndNotAnExternalOpen() {
     val song = Song.Local(150L, "小歌.mp3", "小歌", "album", 1, "artist", 1, 74000,

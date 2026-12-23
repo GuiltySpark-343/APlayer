@@ -53,6 +53,20 @@ class SyncUiTest {
     assertNull(SyncProgress(SyncPhase.PHONE, current = 5).fraction)
   }
 
+  @Test fun recheckNeverGrantsPermissionToTransferEvenAfterAnInterruptedDailyRun() {
+    val ready = SyncUi(loaded = true, connection = folder)
+    val daily = ready.copy(history = SyncHistory(initialized = true))
+    assertFalse(ready.primaryAction.transfers)
+    assertTrue(daily.primaryAction.transfers)
+    for (ui in listOf(ready, daily)) {
+      val interrupted = ui.copy(history = ui.history.copy(interrupted = true))
+      assertFalse(interrupted.primaryAction.transfers)
+      assertEquals(remix.myplayer.R.string.sync_retry, interrupted.primaryAction.label)
+      // Songs' explicit sync button still initiates a fresh check on the next visit.
+      assertTrue(interrupted.shouldStart(true))
+    }
+  }
+
   @Test fun discoveryUsesTheAddressOnlyAfterCheckingTheSameNetworkPrefix() {
     assertTrue(sameSubnet("192.168.1.12", "192.168.1.200", 24))
     assertFalse(sameSubnet("192.168.2.12", "192.168.1.200", 24))
