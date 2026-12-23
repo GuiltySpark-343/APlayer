@@ -45,6 +45,10 @@ import remix.myplayer.util.ext.checkMainThread
 import timber.log.Timber
 import java.io.File
 
+// 切歌时 Media3 会先回调新歌的进度。把这个零值交给上一首会误判为重播，消耗下一首的点播来源。
+internal fun isSeekWithinItem(reason: Int, oldIndex: Int, newIndex: Int): Boolean =
+  reason == Player.DISCONTINUITY_REASON_SEEK && oldIndex == newIndex
+
 @OptIn(UnstableApi::class)
 class ExoPlayback(
   private val context: Context,
@@ -152,7 +156,7 @@ class ExoPlayback(
           newPosition: Player.PositionInfo,
           reason: Int
         ) {
-          if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+          if (isSeekWithinItem(reason, oldPosition.mediaItemIndex, newPosition.mediaItemIndex)) {
             callback?.onPositionChange()
           }
         }
