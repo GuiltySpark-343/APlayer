@@ -119,7 +119,7 @@ fun HomeScreen() {
           } else {
             MultiSelectBar(
               state = multiSelectState,
-              scrollBehavior = scrollBehavior,
+              scrollBehavior = null,
             )
           }
         }

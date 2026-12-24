@@ -142,18 +142,15 @@ private fun YearCard(
         fontFamily = theme.headingFont, fontWeight = FontWeight.Bold, color = ink,
         maxLines = 1, overflow = TextOverflow.Ellipsis
       )
-      if (shelf.sameName) {
-        Text(
-          directory.path.substringBeforeLast('/').removePrefix("/storage/"),
-          fontSize = theme.captionSize, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
+      shelf.location?.let { location ->
+        Text(location, fontSize = theme.captionSize, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
     }
     IconButton(onClick = onPin, modifier = Modifier.align(Alignment.TopEnd)) {
       Icon(
         painterResource(R.drawable.ic_library_pin),
         stringResource(if (shelf.pinned) R.string.library_unpin else R.string.library_pin,
-          if (shelf.sameName) directory.path else directory.name),
+          if (shelf.location != null) directory.path else directory.name),
         Modifier.size(26.dp).background(if (shelf.pinned) theme.accent else Color.Black.copy(0.62f), CircleShape)
           .padding(5.dp).rotate(if (shelf.pinned) 0f else 32f),
         tint = if (shelf.pinned) theme.onAccent else Color.White

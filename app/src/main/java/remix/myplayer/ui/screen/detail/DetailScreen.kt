@@ -40,6 +40,7 @@ import kotlinx.coroutines.withContext
 import remix.myplayer.R
 import remix.myplayer.data.db.room.entity.PlayList
 import remix.myplayer.data.model.audio.APlayerModel
+import remix.myplayer.data.model.audio.Folder
 import remix.myplayer.data.model.audio.Song
 import remix.myplayer.service.Command
 import remix.myplayer.service.MusicEventCallback
@@ -61,6 +62,10 @@ import remix.myplayer.viewmodel.PlayingScreenValue
 import remix.myplayer.viewmodel.libraryViewModel
 import remix.myplayer.viewmodel.mainViewModel
 import remix.myplayer.viewmodel.playbackViewModel
+
+internal fun APlayerModel.detailTitle(): String = if (this is Folder) {
+  name.orEmpty().ifBlank { path }.trimEnd('/').substringAfterLast('/')
+} else ""
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,7 +108,7 @@ fun DetailScreen(model: APlayerModel) {
         }
       ) { isMultiSelect ->
         if (!isMultiSelect) {
-          CommonAppBar(title = "", actions = {
+          CommonAppBar(title = model.detailTitle(), actions = {
             DetailActions(model) {
               refreshKey++
             }

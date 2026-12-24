@@ -18,8 +18,29 @@ internal data class YearShelf(
   val directory: YearDirectory,
   val cover: Song,
   val pinned: Boolean = false,
-  val sameName: Boolean = false
+  val location: String? = null
 )
+
+/** Skip shared parents, then show the shortest unique suffix left for each homonym. */
+private fun locations(directories: List<YearDirectory>): Map<YearDirectory, String> {
+  val parents = directories.associateWith { it.path.substringBeforeLast('/').split('/').asReversed() }
+  val first = parents.values.first()
+  val shared = first.indices.takeWhile { index ->
+    parents.values.all { it.getOrNull(index) == first[index] }
+  }.size
+  val labels = mutableMapOf<YearDirectory, String>()
+  for (depth in 1..parents.values.maxOf { it.size } - shared) {
+    val candidates = parents.mapValues { (_, path) ->
+      path.drop(shared).take(depth).asReversed().joinToString("/").ifEmpty { "/" }
+    }
+    val counts = candidates.values.groupingBy { it }.eachCount()
+    for ((directory, label) in candidates) {
+      if (counts[label] == 1) labels.getOrPut(directory) { label }
+    }
+    if (labels.size == directories.size) break
+  }
+  return labels
+}
 
 internal data class LibraryPage(
   val years: List<YearShelf> = emptyList(),
@@ -40,9 +61,12 @@ internal class LibraryCatalog(private val songs: List<Song>) {
       paths[song.data] = directory.path
       covers.getOrPut(directory) { song }
     }
-    val names = covers.keys.groupingBy { it.name }.eachCount()
+    val labels = mutableMapOf<YearDirectory, String>()
+    for (group in covers.keys.groupBy { it.name }.values) {
+      if (group.size > 1) labels.putAll(locations(group))
+    }
     years = covers.map { (directory, song) ->
-      YearShelf(directory, song, sameName = names.getValue(directory.name) > 1)
+      YearShelf(directory, song, location = labels[directory])
     }.sortedWith(compareByDescending<YearShelf> { it.directory.year }.thenBy { it.directory.path })
   }
 

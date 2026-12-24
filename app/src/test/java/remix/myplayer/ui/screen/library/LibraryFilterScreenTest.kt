@@ -1,13 +1,16 @@
 package remix.myplayer.ui.screen.library
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,6 +18,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
@@ -23,6 +28,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import remix.myplayer.ReportTest
 import remix.myplayer.data.db.room.entity.PlayList
 import remix.myplayer.data.model.audio.Song
@@ -45,6 +51,44 @@ class LibraryFilterScreenTest : ReportTest() {
   }
   private val catalog = LibraryCatalog(tracks)
   private val favorites = listOf(PlayList(1, "test", arrayListOf(4L, 10L), 0))
+
+  @Config(qualifiers = "en-w320dp-h480dp")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Test fun identicalYearsShowDistinctParentsOrVolumesWithoutClippingAtLargeTextSizes() {
+    val parents = mutableStateOf(listOf<String>())
+    val choices = mutableListOf<Set<String>>()
+    compose.setContent {
+      val songs = parents.value.mapIndexed { i, parent ->
+        Song.Local(i.toLong(), "", "test", "", 1, "", 1, 180_000,
+          "$parent/2019/song.mp3", 10, "", "", "", 0)
+      }
+      ProvideAppFontScale(1.5f) {
+        Column {
+          YearShortcuts(LibraryCatalog(songs).browse(), { choices += it.folders }, {}, {}) { _, mod -> Box(mod) }
+        }
+      }
+    }
+    val music = "/storage/emulated/0/Music"
+    val examples = listOf(
+      listOf("$music/A", "$music/B") to listOf("A", "B"),
+      listOf("$music/A/Live", "$music/B/Live") to listOf("A", "B"),
+      listOf("/storage/ABCD-1234/Music", "/storage/ABCD-1235/Music") to listOf("ABCD-1234", "ABCD-1235")
+    )
+    for ((paths, labels) in examples) {
+      compose.runOnIdle { parents.value = paths }
+      for ((path, label) in paths.zip(labels)) {
+        val layout = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+          .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        val result = layout.single()
+        val last = result.lineCount - 1
+        assertEquals(label, label.length, result.getLineEnd(last, visibleEnd = true))
+        assertTrue(label, !result.isLineEllipsized(last))
+        compose.onNodeWithContentDescription("$path/2019").performClick()
+        compose.runOnIdle { assertEquals(setOf("$path/2019"), choices.last()) }
+      }
+    }
+  }
 
   private fun show(skin: Skin, height: Int = 620, scale: Float = 1f) {
     compose.setContent {

@@ -31,6 +31,7 @@ import remix.myplayer.ui.nav.annualReportDestination
 import remix.myplayer.ui.nav.annualReportRoute
 import remix.myplayer.ui.nav.detailDestination
 import remix.myplayer.ui.nav.navigateFromPlayer
+import remix.myplayer.ui.screen.detail.detailTitle
 import remix.myplayer.ui.theme.AppTheme
 import remix.myplayer.ui.theme.Appearance
 import remix.myplayer.ui.theme.LocalTheme
@@ -126,11 +127,17 @@ class FootprintScreenTest : ReportTest() {
       nav = rememberNavController()
       NavHost(nav, startDestination = "home") {
         composable("home") { Text("home") }
-        detailDestination { model -> Text((model as Folder).path) }
+        detailDestination { model ->
+          Text(model.detailTitle())
+          Text((model as Folder).path)
+        }
       }
     }
     compose.runOnIdle { nav.navigate(DetailScreenRoute(folder = source)) }
     compose.onNodeWithText(source.path).assertIsDisplayed()
+    compose.onNodeWithText(source.name!!).assertIsDisplayed()
+    assertEquals("EP%20 +&?", source.copy(name = null).detailTitle())
+    assertEquals("", local.detailTitle())
   }
 
   @Test fun requestedYearRouteHidesPlayerRestoresOnPopAndPreservesUnqualifiedEntry() {
