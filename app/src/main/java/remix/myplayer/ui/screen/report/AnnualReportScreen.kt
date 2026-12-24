@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalLayoutApi::class)
 
 package remix.myplayer.ui.screen.report
 
@@ -13,214 +13,294 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import remix.myplayer.R
 import remix.myplayer.data.db.room.dao.DayCount
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.data.model.report.SongMoment
+import remix.myplayer.ui.component.report.LocalReduceMotion
 import remix.myplayer.ui.component.report.StoryCard
 import remix.myplayer.ui.component.report.chart.TrendLineChart
 import remix.myplayer.ui.dialog.ClearPlayStatsDialog
 import remix.myplayer.ui.dialog.rememberDialogState
+import remix.myplayer.ui.nav.LocalNavController
+import remix.myplayer.ui.screen.playing.systemMotionEnabled
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.theme.report.LocalReportTokens
-import remix.myplayer.ui.theme.report.ReportTokenDefaults
+import remix.myplayer.ui.theme.report.reportLocale
+import remix.myplayer.ui.theme.report.reportTokensFor
 import remix.myplayer.ui.widget.common.CommonAppBar
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.common.TextSecondary
-import remix.myplayer.viewmodel.annualReportViewModel
+import remix.myplayer.viewmodel.AnnualReportViewModel
+import remix.myplayer.viewmodel.ReportUiState
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 
 @Composable
-fun AnnualReportScreen() {
-  // 令牌默认值等于海报配色；T4.4 起改由专辑主色派生
-  CompositionLocalProvider(LocalReportTokens provides ReportTokenDefaults.Dark) {
-    AnnualReportContent()
-  }
-}
-
-@Composable
-private fun AnnualReportContent() {
-  val tokens = LocalReportTokens.current
-  val viewModel = annualReportViewModel
+fun AnnualReportScreen(
+  initialYear: Int? = null,
+  startWithStory: Boolean = false,
+  viewModel: AnnualReportViewModel = hiltViewModel()
+) {
+  // One destination owns both views. A theme switch never changes where Back will go.
   val state by viewModel.state.collectAsStateWithLifecycle()
+  val theme = LocalTheme.current
+  val nav = LocalNavController.current
+  var selected by rememberSaveable { mutableStateOf(initialYear) }
+  var story by rememberSaveable { mutableStateOf(startWithStory) }
+  var preview by rememberSaveable(state.year) { mutableStateOf(false) }
+  val tokens = remember(state.paletteColors, theme) { reportTokensFor(state.paletteColors, theme) }
   val context = LocalContext.current
-
-  val importLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.GetContent()
-  ) { uri ->
-    if (uri != null) {
-      viewModel.importJsonl(uri)
-    }
+  val hasData = (state.report?.plays ?: 0) > 0
+  val showStory = story && hasData
+  val secondary = story != startWithStory && hasData
+  val compact = LocalConfiguration.current.screenWidthDp < 350 * LocalDensity.current.fontScale
+  BackHandler(enabled = secondary) { story = startWithStory }
+  LaunchedEffect(viewModel) {
+    if (viewModel.state.value.year == null) viewModel.load(selected)
   }
 
-  LaunchedEffect(Unit) {
-    viewModel.load()
+  val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    if (uri != null) viewModel.importJsonl(uri)
   }
-
   LaunchedEffect(state.exportIntent) {
-    val intent = state.exportIntent
-    if (intent != null) {
-      context.startActivity(Intent.createChooser(intent, null))
+    state.exportIntent?.let {
+      context.startActivity(Intent.createChooser(it, null))
       viewModel.consumeExportIntent()
     }
   }
-
   LaunchedEffect(state.sharePosterIntent) {
-    val intent = state.sharePosterIntent
-    if (intent != null) {
-      context.startActivity(Intent.createChooser(intent, null))
+    state.sharePosterIntent?.let {
+      context.startActivity(Intent.createChooser(it, null))
       viewModel.consumeSharePosterIntent()
     }
   }
 
-  state.posterBitmap?.let { poster ->
-    Dialog(onDismissRequest = { viewModel.dismissPoster() }) {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .background(LocalTheme.current.mainBackground)
-          .padding(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        Image(
-          bitmap = poster.asImageBitmap(),
-          contentDescription = null,
-          contentScale = ContentScale.Fit,
-          modifier = Modifier.fillMaxWidth().height(440.dp)
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-          SectionButton(text = stringResource(R.string.share)) { viewModel.sharePoster() }
-          SectionButton(text = stringResource(R.string.close)) { viewModel.dismissPoster() }
+  CompositionLocalProvider(
+    LocalReportTokens provides tokens,
+    LocalReduceMotion provides (!theme.appearance.motion || !systemMotionEnabled())
+  ) {
+    if (preview && hasData) {
+      LaunchedEffect(tokens) { viewModel.generatePoster(tokens) }
+      val dismiss = {
+        preview = false
+        viewModel.dismissPoster()
+      }
+      Dialog(onDismissRequest = dismiss) {
+        Column(
+          Modifier.fillMaxWidth().background(theme.surface, theme.cardShape).padding(12.dp),
+          horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+          val bitmap = state.posterBitmap?.takeIf { state.posterTokens == tokens }
+          if (bitmap != null) {
+            Image(bitmap.asImageBitmap(), stringResource(R.string.share_card),
+              contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().weight(1f, fill = false))
+          } else {
+            TextSecondary(stringResource(R.string.story_poster_loading))
+          }
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (bitmap != null) SectionButton(stringResource(R.string.share), viewModel::sharePoster)
+            SectionButton(stringResource(R.string.close), dismiss)
+          }
+        }
+      }
+    }
+
+    Scaffold(
+      topBar = {
+        CommonAppBar(
+          title = if (showStory) state.year.toString()
+            else stringResource(if (compact) R.string.report_short else R.string.report_header),
+          onBack = { if (secondary) story = startWithStory else nav.popBackStack() }
+        ) {
+          if (hasData) {
+            if (!showStory) {
+              IconButton(onClick = { preview = true }) {
+                Icon(Icons.Default.Share, stringResource(R.string.share_card))
+              }
+            }
+            Text(
+              stringResource(if (showStory) R.string.story_all_data else R.string.report_story),
+              Modifier.padding(end = 8.dp).clip(theme.controlShape).background(theme.barContent.copy(.10f))
+                .clickable(role = Role.Button) { story = !story }.padding(horizontal = 12.dp, vertical = 10.dp),
+              color = theme.barContent, fontSize = theme.bodySize, fontWeight = FontWeight.SemiBold
+            )
+          }
+        }
+      },
+      containerColor = theme.mainBackground
+    ) { padding ->
+      Box(Modifier.fillMaxSize().padding(padding)) {
+        if (showStory) {
+          ReportStoryScreen(viewModel, state)
+        } else {
+          val dataTokens = if (theme.isClassic) tokens.copy(
+            accent = theme.highlight, textPrimary = theme.textPrimary, textSecondary = theme.textSecondary,
+            cardBg = theme.selection
+          ) else tokens
+          CompositionLocalProvider(LocalReportTokens provides dataTokens) {
+            AnnualReportContent(state, onSelect = {
+              selected = it
+              viewModel.selectYear(it)
+            }, onRetry = { viewModel.load(state.year) }) {
+              ActionRow(
+                onGeneratePlaylist = viewModel::generatePlaylist,
+                onShareCard = { preview = true },
+                onExport = viewModel::exportJsonl,
+                onImport = { importLauncher.launch("*/*") },
+                onClear = viewModel::clear,
+                hasData = hasData
+              )
+            }
+          }
         }
       }
     }
   }
+}
 
-  BackHandler { viewModel.consumeExportIntent() }
-
-  Scaffold(
-    topBar = { CommonAppBar(title = stringResource(R.string.annual_report), actions = emptyList()) },
-    containerColor = LocalTheme.current.mainBackground,
-  ) { contentPadding ->
-    val report = state.report
-    if (report == null) {
-      Column(
-        modifier = Modifier
-          .padding(contentPadding)
-          .fillMaxSize(),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-      ) {
-        TextSecondary(text = stringResource(R.string.no_play_stat_data), fontSize = LocalReportTokens.current.titleSize)
+@Composable
+private fun AnnualReportContent(
+  state: ReportUiState,
+  onSelect: (Int) -> Unit,
+  onRetry: () -> Unit,
+  actions: @Composable () -> Unit
+) {
+  val tokens = LocalReportTokens.current
+  val classic = LocalTheme.current.isClassic
+  val report = state.report
+  val background = if (classic) Modifier else Modifier.background(
+    Brush.verticalGradient(listOf(tokens.bgTop, tokens.bgBottom))
+  )
+  LazyColumn(Modifier.fillMaxSize().then(background), verticalArrangement = Arrangement.spacedBy(tokens.sectionGap)) {
+    item {
+      if (state.year != null) {
+        val options = if (state.year in state.years) state.years else listOf(state.year) + state.years
+        YearSelector(options, state.year, onSelect)
       }
-      return@Scaffold
     }
-
-    LazyColumn(modifier = Modifier.padding(contentPadding)) {
+    if (report == null || report.plays == 0) {
       item {
-        if (state.years.size > 1) {
-          YearSelector(
-            years = state.years,
-            selected = state.year ?: report.year,
-            onSelect = viewModel::selectYear
-          )
+        Column(Modifier.fillMaxWidth().padding(tokens.pagePadding), horizontalAlignment = Alignment.CenterHorizontally) {
+          val message = when {
+            state.loading -> stringResource(R.string.loading)
+            state.loadFailed -> stringResource(R.string.report_failed)
+            state.year != null -> stringResource(R.string.report_empty_year, state.year)
+            else -> stringResource(R.string.no_play_stat_data)
+          }
+          Text(message, color = LocalTheme.current.textPrimary, fontSize = tokens.bodySize)
+          if (state.loadFailed) SectionButton(stringResource(R.string.report_again), onRetry)
         }
-        Spacer(Modifier.height(tokens.sectionGap))
-        // 这一页是"全部数据"附录，给个明确标识，避免和叙事流混淆
-        TextSecondary(
-          text = stringResource(R.string.story_all_data),
-          fontSize = tokens.captionSize,
-          modifier = Modifier.padding(horizontal = tokens.pagePadding)
-        )
-        Spacer(Modifier.height(tokens.sectionGap))
-        MetricCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        ExtraMetricCard(report)
-        state.previousReport?.let {
-          Spacer(Modifier.height(tokens.sectionGap))
-          CompareCard(report, it)
-        }
-        Spacer(Modifier.height(tokens.sectionGap))
-        MomentsCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        TopSongsCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        TopArtistsCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        TopAlbumsCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        SkipCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        TrendCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        HourCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        WeekdayCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        HeatmapCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        LateNightCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        LoopCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        GenreCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        SourceCard(report)
-        Spacer(Modifier.height(tokens.sectionGap))
-        ActionRow(
-          onGeneratePlaylist = viewModel::generatePlaylist,
-          onShareCard = viewModel::generatePoster,
-          onExport = viewModel::exportJsonl,
-          onImport = { importLauncher.launch("*/*") },
-          onClear = viewModel::clear
-        )
-        Spacer(Modifier.height(24.dp))
       }
+    } else {
+      if (!classic) {
+        item { YearSummary(report) }
+        item { ListeningMonths(report) }
+        item { TopSongsCard(report) }
+      }
+      item { MetricCard(report) }
+      item { ExtraMetricCard(report) }
+      state.previousReport?.let { item { CompareCard(report, it) } }
+      item { MomentsCard(report) }
+      if (classic) item { TopSongsCard(report) }
+      item { TopArtistsCard(report) }
+      item { TopAlbumsCard(report) }
+      if (report.skipTop.isNotEmpty()) item { SkipCard(report) }
+      if (classic) item { TrendCard(report) }
+      item { HourCard(report) }
+      item { WeekdayCard(report) }
+      item { HeatmapCard(report) }
+      if (report.lateNightTopSongs.isNotEmpty()) item { LateNightCard(report) }
+      if (report.loopTop.isNotEmpty()) item { LoopCard(report) }
+      if (report.genreBreakdown.isNotEmpty()) item { GenreCard(report) }
+      item { SourceCard(report) }
     }
+    if (!state.loading && !state.loadFailed) item { actions() }
+    item { Spacer(Modifier.height(16.dp)) }
   }
 }
 
 @Composable
 private fun YearSelector(years: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
-  LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
-    items(years) { year ->
-      val isSelected = year == selected
-      TextPrimary(
-        text = year.toString(),
-        fontSize = LocalReportTokens.current.titleSize,
-        color = if (isSelected) LocalTheme.current.primary else LocalTheme.current.textSecondary,
-        modifier = Modifier
-          .padding(8.dp)
-          .clickable { onSelect(year) }
-      )
+  val theme = LocalTheme.current
+  val tokens = LocalReportTokens.current
+  val state = rememberLazyListState()
+  LaunchedEffect(years, selected) {
+    val index = years.indexOf(selected)
+    val layout = state.layoutInfo
+    if (index >= 0 && layout.visibleItemsInfo.none { item ->
+        item.index == index && item.offset >= layout.viewportStartOffset &&
+          item.offset + item.size <= layout.viewportEndOffset
+      }) state.scrollToItem(index)
+  }
+  LazyRow(
+    Modifier.fillMaxWidth().selectableGroup(), state = state,
+    contentPadding = PaddingValues(horizontal = tokens.pagePadding),
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    items(years, key = { it }) { year ->
+      val active = year == selected
+      Box(
+        Modifier.heightIn(min = 48.dp).selectable(active, role = Role.Tab) { onSelect(year) }
+          .padding(vertical = 5.dp).background(if (active) theme.accent else theme.selection, theme.controlShape)
+          .padding(horizontal = 14.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+      ) {
+        Text(year.toString(), fontSize = tokens.bodySize, fontFamily = theme.headingFont,
+          color = if (active) theme.onAccent else theme.textPrimary,
+          fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+      }
     }
   }
 }
@@ -258,7 +338,11 @@ private fun MetricCard(report: AnnualReport) {
     }
     // 统计起点晚于年初时，"首次收听/探索度"只能算下限，必须说明，否则会被当成真的
     if (!report.coverageComplete) {
-      val from = report.trackingStartAt?.let { formatMonth(it) }
+      val locale = reportLocale()
+      val from = report.trackingStartAt?.let {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "yMMM")
+        SimpleDateFormat(pattern, locale).format(Date(it))
+      }
       if (from != null) {
         TextSecondary(
           text = stringResource(R.string.stat_coverage_note, from),
@@ -380,7 +464,18 @@ private fun MetricItem(label: String, value: String) {
 
 @Composable
 private fun TopSongsCard(report: AnnualReport) {
-  StoryCard(title = stringResource(R.string.stat_top_songs)) {
+  val tokens = LocalReportTokens.current
+  val classic = LocalTheme.current.isClassic
+  StoryCard(title = if (classic) stringResource(R.string.stat_top_songs) else null) {
+    if (!classic) {
+      FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.report_top_songs), color = tokens.textPrimary, fontSize = tokens.titleSize,
+          fontFamily = tokens.headingFont, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.report_rank_by), color = tokens.textSecondary, fontSize = tokens.captionSize)
+      }
+      Spacer(Modifier.height(6.dp))
+    }
     report.topSongs.forEachIndexed { index, item ->
       RankRow(index + 1, item.title, item.artist, item.listenedMs, item.plays, item.playScore)
     }
@@ -419,7 +514,7 @@ private fun SkipCard(report: AnnualReport) {
         TextPrimary(
           text = (index + 1).toString(),
           fontSize = LocalReportTokens.current.titleSize,
-          color = LocalTheme.current.secondary
+          color = LocalReportTokens.current.accent
         )
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
           TextPrimary(text = item.title, fontSize = LocalReportTokens.current.bodySize)
@@ -433,7 +528,7 @@ private fun SkipCard(report: AnnualReport) {
             fontSize = LocalReportTokens.current.bodySize
           )
           TextSecondary(
-            text = stringResource(R.string.stat_plays_unit, item.plays),
+            text = pluralStringResource(R.plurals.report_plays, item.plays, item.plays),
             fontSize = LocalReportTokens.current.captionSize
           )
         }
@@ -462,7 +557,7 @@ private fun RankRow(
       .padding(vertical = 6.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    TextPrimary(text = rank.toString(), fontSize = LocalReportTokens.current.titleSize, color = LocalTheme.current.secondary)
+    TextPrimary(text = rank.toString(), fontSize = LocalReportTokens.current.titleSize, color = LocalReportTokens.current.accent)
     Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
       TextPrimary(text = title, fontSize = LocalReportTokens.current.bodySize)
       if (subtitle.isNotBlank()) {
@@ -475,7 +570,7 @@ private fun RankRow(
         fontSize = LocalReportTokens.current.bodySize
       )
       TextSecondary(
-        text = stringResource(R.string.stat_plays_unit, plays) + " · " + formatTime(context, listenMs),
+        text = pluralStringResource(R.plurals.report_plays, plays, plays) + " · " + formatTime(context, listenMs),
         fontSize = LocalReportTokens.current.captionSize
       )
     }
@@ -516,7 +611,7 @@ private fun HourCard(report: AnnualReport) {
               .width(5.dp)
               .height((44f * count / maxPlays).coerceAtLeast(if (count > 0) 2f else 1f).dp)
               .background(
-                if (count > 0) LocalTheme.current.primary else LocalTheme.current.textSecondary
+                if (count > 0) LocalReportTokens.current.accent else LocalTheme.current.textSecondary
               )
           )
           TextSecondary(text = if (hour % 6 == 0) hour.toString() else "", fontSize = 9.sp)
@@ -556,7 +651,7 @@ private fun WeekdayCard(report: AnnualReport) {
               .width(14.dp)
               .height((36f * count / maxPlays).coerceAtLeast(if (count > 0) 2f else 1f).dp)
               .background(
-                if (count > 0) LocalTheme.current.primary else LocalTheme.current.textSecondary
+                if (count > 0) LocalReportTokens.current.accent else LocalTheme.current.textSecondary
               )
           )
           TextSecondary(text = labels[weekday - 1], fontSize = 10.sp)
@@ -591,7 +686,7 @@ private fun HeatmapCard(report: AnnualReport) {
             modifier = Modifier
               .padding(0.5.dp)
               .size(7.dp)
-              .background(LocalTheme.current.primary.copy(alpha = alpha))
+              .background(LocalReportTokens.current.accent.copy(alpha = alpha))
           )
         }
       }
@@ -636,7 +731,7 @@ private fun LoopCard(report: AnnualReport) {
         TextPrimary(
           text = (index + 1).toString(),
           fontSize = LocalReportTokens.current.titleSize,
-          color = LocalTheme.current.secondary
+          color = LocalReportTokens.current.accent
         )
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
           TextPrimary(text = item.title, fontSize = LocalReportTokens.current.bodySize)
@@ -691,33 +786,37 @@ internal fun ActionRow(
   onShareCard: () -> Unit,
   onExport: () -> Unit,
   onImport: () -> Unit,
-  onClear: () -> Unit
+  onClear: () -> Unit,
+  hasData: Boolean = true
 ) {
   val clearState = rememberDialogState()
   ClearPlayStatsDialog(clearState, onClear)
 
-  Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+  FlowRow(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp)
+  ) {
+    if (hasData) {
       SectionButton(text = stringResource(R.string.generate_playlist), onClick = onGeneratePlaylist)
       SectionButton(text = stringResource(R.string.share_card), onClick = onShareCard)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       SectionButton(text = stringResource(R.string.export_jsonl), onClick = onExport)
-      SectionButton(text = stringResource(R.string.import_jsonl), onClick = onImport)
-      SectionButton(text = stringResource(R.string.clear_play_stats), onClick = clearState::show)
     }
+    SectionButton(text = stringResource(R.string.import_jsonl), onClick = onImport)
+    if (hasData) SectionButton(text = stringResource(R.string.clear_play_stats), onClick = clearState::show)
   }
 }
 
 @Composable
-private fun SectionButton(text: String, onClick: () -> Unit) {
-  androidx.compose.material3.Text(
-    text = text,
-    color = LocalTheme.current.primary,
-    fontSize = LocalReportTokens.current.bodySize,
+internal fun SectionButton(text: String, onClick: () -> Unit) {
+  val theme = LocalTheme.current
+  Text(
+    text = text, color = theme.highlight,
+    fontSize = LocalReportTokens.current.bodySize, fontWeight = FontWeight.Medium,
     modifier = Modifier
-      .padding(vertical = 12.dp)
-      .clickable { onClick() }
+      .heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick)
+      .padding(vertical = 4.dp)
+      .background(theme.selection, theme.controlShape)
+      .padding(horizontal = 14.dp, vertical = 9.dp)
   )
 }
 
@@ -731,12 +830,6 @@ private fun formatTime(context: Context, ms: Long): String {
 }
 
 private fun formatPercent(value: Double): String = "%.0f%%".format(value * 100)
-
-/** 只取「年月」用于"统计自 X"这类说明文字。 */
-private fun formatMonth(ms: Long): String {
-  val cal = Calendar.getInstance().apply { timeInMillis = ms }
-  return "%d 年 %d 月".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
-}
 
 private fun longestStreak(year: Int, days: List<DayCount>): Int {
   if (days.isEmpty()) return 0

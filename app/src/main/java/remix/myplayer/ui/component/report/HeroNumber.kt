@@ -9,7 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import remix.myplayer.ui.theme.report.LocalReportTokens
-import remix.myplayer.ui.widget.common.TextPrimary
+import androidx.compose.material3.Text
 
 /**
  * 会滚动到目标值的大数字。
@@ -36,10 +36,11 @@ fun HeroNumber(
       anim.animateTo(target, tween(durationMs, easing = FastOutSlowInEasing))
     }
   }
-  TextPrimary(
+  Text(
     text = format(anim.value) + suffix,
     modifier = modifier,
     fontSize = tokens.heroSize,
+    fontFamily = tokens.headingFont,
     fontWeight = FontWeight.Bold,
     color = tokens.accent
   )

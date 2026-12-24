@@ -85,7 +85,7 @@ internal fun InstantPhoto(
   }
 }
 
-private fun DrawScope.postmark(year: Int?, label: String) {
+internal fun DrawScope.postmark(year: Int?, label: String) {
   val at = Offset(251f, 249f)
   rotate(15f, at) {
     drawCircle(paper, 39f, at)

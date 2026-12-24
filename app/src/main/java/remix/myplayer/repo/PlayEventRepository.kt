@@ -6,11 +6,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import remix.myplayer.data.db.room.dao.GenreQuarterCount
+import remix.myplayer.data.db.room.dao.ListeningYear
 import remix.myplayer.data.db.room.dao.PlayEventDao
 import remix.myplayer.data.db.room.dao.PlayEventMetrics
 import remix.myplayer.data.db.room.entity.PlayEvent
+import remix.myplayer.data.model.audio.Song
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.data.model.report.SongMoment
+import remix.myplayer.util.CanonicalIdProvider
 import java.util.Calendar
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,6 +35,8 @@ interface PlayEventRepository {
 
   suspend fun annualReport(year: Int): AnnualReport
 
+  suspend fun listeningFootprint(song: Song): List<ListeningYear>
+
   /** P3-6：按季度的曲风分布（用于"曲风进化史"）。 */
   suspend fun genreByQuarter(year: Int): List<GenreQuarterCount>
 
@@ -44,6 +49,7 @@ interface PlayEventRepository {
 class PlayEventRepoImpl @Inject constructor(
   private val playEventDao: PlayEventDao,
   @param:ApplicationContext private val context: Context,
+  private val canonicalIdProvider: CanonicalIdProvider = CanonicalIdProvider(),
 ) : PlayEventRepository {
 
   override suspend fun record(event: PlayEvent) {
@@ -77,6 +83,12 @@ class PlayEventRepoImpl @Inject constructor(
   override suspend fun availableYears(): List<Int> = playEventDao.distinctYears()
 
   override suspend fun eventsOf(year: Int): List<PlayEvent> = playEventDao.selectByYear(year)
+
+  override suspend fun listeningFootprint(song: Song): List<ListeningYear> =
+    withContext(Dispatchers.IO) {
+      // CanonicalIdProvider may read a missing local duration from the media file.
+      playEventDao.listeningFootprint(canonicalIdProvider.canonicalId(song), TOP_LIMIT)
+    }
 
   override suspend fun annualReport(year: Int): AnnualReport {
     val (yearStart, yearEnd) = localYearRange(year)

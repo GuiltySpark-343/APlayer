@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import remix.myplayer.ui.theme.Skin
 import remix.myplayer.ui.theme.report.LocalReportTokens
 
 /** 上下文字安全区占画布的比例（与 docs/report-asset-spec.md 的 570/2430、1860/2430 对齐）。 */
@@ -44,6 +45,15 @@ fun ThemedBackground(
   content: @Composable BoxScope.() -> Unit
 ) {
   val tokens = LocalReportTokens.current
+  if (tokens.skin != Skin.CLASSIC) {
+    // Let the annual gradient show through, including light themes with dark type.
+    Box(modifier.fillMaxSize()) {
+      Image(painterResource(resId), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+        alpha = .06f, colorFilter = ColorFilter.tint(tokens.accentSoft, BlendMode.Color))
+      content()
+    }
+    return
+  }
   val context = LocalContext.current
   val scrim = remember(resId) { scrimAlphas(context, resId) }
 

@@ -29,6 +29,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -64,12 +66,22 @@ fun PlayingPanel(isVisible: Boolean) {
   val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle(
     minActiveState = Lifecycle.State.CREATED
   )
+  var showFootprint by remember { mutableStateOf(false) }
+  if (showFootprint && isVisible) {
+    ListeningFootprint(playback.song) { showFootprint = false }
+  }
   val page = PlayerPage(
-    playback, swatch, isVisible && lifecycle.isAtLeast(Lifecycle.State.RESUMED), editor,
+    playback, swatch, isVisible && lifecycle.isAtLeast(Lifecycle.State.RESUMED) && !showFootprint, editor,
+    onFootprint = { showFootprint = true },
     onDress = { editor.begin(base.appearance) }, onLyrics = rememberLyricPicker(playback.song)
   )
   BackHandler(isVisible && draft != null, editor::cancel)
-  LaunchedEffect(isVisible) { if (!isVisible) editor.cancel() }
+  LaunchedEffect(isVisible) {
+    if (!isVisible) {
+      editor.cancel()
+      showFootprint = false
+    }
+  }
   val theme = remember(base, draft) { if (draft != null) base.copy(appearance = draft) else base }
   CompositionLocalProvider(LocalTheme provides theme) {
     PlayingContainer {
@@ -83,6 +95,7 @@ private class PlayerPage(
   val swatch: Palette.Swatch,
   val visible: Boolean,
   val editor: PlayerDressing,
+  val onFootprint: () -> Unit,
   val onDress: () -> Unit,
   val onLyrics: () -> Unit
 ) {
@@ -90,7 +103,7 @@ private class PlayerPage(
 
   @Composable
   fun Header(showDetails: Boolean = true, lyricPage: Boolean = false) {
-    PlayingTopBar(playback.song, swatch, showDetails, lyricPage, onDress, onLyrics,
+    PlayingTopBar(playback.song, swatch, showDetails, lyricPage, onDress, onLyrics, onFootprint,
       onCancel = if (editing) editor::cancel else null)
   }
 
@@ -168,7 +181,7 @@ private fun Portrait(page: PlayerPage) {
           )
         }
         if (!classic) {
-          PlayerActions(page.onDress, showLyrics, { selectPage(if (showLyrics) 0 else 1) })
+          PlayerActions(page.onDress, showLyrics, { selectPage(if (showLyrics) 0 else 1) }, page.onFootprint)
         }
       }
     }

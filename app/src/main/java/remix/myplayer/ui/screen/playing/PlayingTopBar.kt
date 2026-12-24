@@ -57,7 +57,7 @@ import remix.myplayer.viewmodel.mainViewModel
 @Composable
 internal fun PlayingTopBar(
   song: Song, swatch: Palette.Swatch, showDetails: Boolean, lyricPage: Boolean,
-  onDress: () -> Unit, onLyrics: () -> Unit, onCancel: (() -> Unit)?
+  onDress: () -> Unit, onLyrics: () -> Unit, onFootprint: () -> Unit, onCancel: (() -> Unit)?
 ) {
   val mainVM = mainViewModel
   val scope = rememberCoroutineScope()
@@ -122,7 +122,7 @@ internal fun PlayingTopBar(
     ) {
       Image(painterResource(R.drawable.icon_player_more), stringResource(R.string.player_more),
         colorFilter = ColorFilter.tint(tintColor))
-      PlayingDropDownMenu(expanded, song, onDress, onLyrics) { expanded = false }
+      PlayingDropDownMenu(expanded, song, onDress, onLyrics, onFootprint) { expanded = false }
     }
   }
 }

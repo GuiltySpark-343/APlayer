@@ -6,13 +6,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,35 +55,44 @@ internal fun PlayerActions(
   onDress: () -> Unit,
   lyricsVisible: Boolean,
   onToggleLyrics: () -> Unit,
-  extra: (@Composable RowScope.() -> Unit)? = null
+  onFootprint: () -> Unit
 ) {
-  Row(
-    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
-    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    if (!lyricsVisible && extra != null) extra()
-    else PlayerAction(
-      if (lyricsVisible) R.drawable.ic_album_24dp else R.drawable.ic_lyrics_24dp,
-      if (lyricsVisible) R.string.player_cover else R.string.player_lyrics,
-      onToggleLyrics
-    )
-    if (!lyricsVisible) PlayerAction(R.drawable.ic_palette_24dp, R.string.player_dress, onDress)
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val compact = !lyricsVisible && maxWidth < 330.dp * LocalDensity.current.fontScale
+    Row(
+      Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      PlayerAction(
+        if (lyricsVisible) R.drawable.ic_album_24dp else R.drawable.ic_lyrics_24dp,
+        if (lyricsVisible) R.string.player_cover else R.string.player_lyrics,
+        compact, onToggleLyrics
+      )
+      if (!lyricsVisible) {
+        PlayerAction(R.drawable.ic_history_24dp,
+          if (compact) R.string.footprint_title else R.string.footprint_short, compact, onFootprint)
+        PlayerAction(R.drawable.ic_palette_24dp, R.string.player_dress, compact, onDress)
+      }
+    }
   }
 }
 
 @Composable
-private fun PlayerAction(icon: Int, label: Int, onClick: () -> Unit) {
+private fun PlayerAction(icon: Int, label: Int, compact: Boolean, onClick: () -> Unit) {
   val theme = LocalTheme.current
+  val text = stringResource(label)
   Row(
-    Modifier.clip(theme.controlShape).background(theme.textPrimary.copy(.065f))
-      .border(1.dp, theme.outline, theme.controlShape).clickable(role = Role.Button, onClick = onClick)
-      .heightIn(min = 40.dp).padding(horizontal = 13.dp, vertical = 4.dp),
-    horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Modifier.heightIn(min = 48.dp).widthIn(min = if (compact) 64.dp else 48.dp)
+      .clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp)
+      .clip(theme.controlShape).background(theme.textPrimary.copy(.065f))
+      .border(1.dp, theme.outline, theme.controlShape).padding(horizontal = 10.dp, vertical = 6.dp),
+    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    Icon(painterResource(icon), null, Modifier.size(16.dp), tint = theme.highlight)
-    Text(stringResource(label), color = theme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    Icon(painterResource(icon), text.takeIf { compact }, Modifier.size(if (compact) 20.dp else 16.dp),
+      tint = theme.highlight)
+    if (!compact) Text(text, color = theme.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
   }
 }
 

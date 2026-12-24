@@ -11,6 +11,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontFamily
 import remix.myplayer.R
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.ui.theme.report.ReportTokenDefaults
@@ -20,7 +21,7 @@ import remix.myplayer.ui.theme.report.ReportTokens
  * P2：年度报告海报渲染器。
  *
  * 用 Canvas 离屏绘制固定尺寸的分享图（不依赖 Compose 生命周期）。
- * 风格固定（不跟随 App 明暗主题），保证任何主题下导出效果一致。
+ * 海报和预览共享当前年度色与主题，原版保持既有样式。
  */
 object ReportPoster {
 
@@ -84,7 +85,7 @@ object ReportPoster {
 
     drawBackground(canvas, tokens)
 
-    canvas.drawText(report.year.toString(), PAD, 200f, paint(tokens.textPrimary, 132f, true))
+    canvas.drawText(report.year.toString(), PAD, 200f, heading(tokens, tokens.textPrimary, 132f))
     canvas.drawText(
       context.getString(R.string.poster_subtitle),
       PAD,
@@ -93,7 +94,12 @@ object ReportPoster {
     )
 
     val keywordText = story.keywords.joinToString(" · ") { context.getString(it.titleRes) }
-    canvas.drawText(keywordText, PAD, 380f, paint(tokens.accent, 60f, true))
+    val keywordPaint = heading(tokens, tokens.accent, 60f)
+    val available = WIDTH - PAD * 2
+    while (keywordPaint.textSize > 34f && keywordPaint.measureText(keywordText) > available) {
+      keywordPaint.textSize -= 2f
+    }
+    canvas.drawText(ellipsize(keywordText, keywordPaint, available), PAD, 380f, keywordPaint)
 
     val storyPaint = paint(tokens.textPrimary, 34f)
     var y = 452f
@@ -153,6 +159,7 @@ object ReportPoster {
     tokens: ReportTokens
   ) {
     val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tokens.cardBg.toArgb() }
+    val radius = tokens.cardRadius.value * 1.5f
     val valuePaint = paint(tokens.textPrimary, METRIC_VALUE_SIZE, true)
     val labelPaint = paint(tokens.textSecondary, METRIC_LABEL_SIZE)
 
@@ -178,7 +185,7 @@ object ReportPoster {
       val left = PAD + index * (METRIC_CARD_WIDTH + METRIC_CARD_GAP)
       canvas.drawRoundRect(
         RectF(left, top, left + METRIC_CARD_WIDTH, top + METRIC_CARD_HEIGHT),
-        24f, 24f, cardPaint
+        radius, radius, cardPaint
       )
       val centerX = left + METRIC_CARD_WIDTH / 2f
       drawCenteredFitted(
@@ -198,7 +205,7 @@ object ReportPoster {
     top: Float,
     tokens: ReportTokens
   ) {
-    canvas.drawText(title, PAD, top, paint(tokens.accent, 36f, true))
+    canvas.drawText(title, PAD, top, heading(tokens, tokens.accent, 36f))
 
     val rankPaint = paint(tokens.accent, 34f, true)
     val titlePaint = paint(tokens.textPrimary, 36f)
@@ -259,6 +266,16 @@ object ReportPoster {
       context.getString(R.string.poster_minutes, (ms / 60000L).toInt())
     }
   }
+
+  private fun heading(tokens: ReportTokens, color: ComposeColor, size: Float) =
+    paint(color, size, bold = true).apply {
+      val base = when (tokens.headingFont) {
+        FontFamily.Serif -> Typeface.SERIF
+        FontFamily.Monospace -> Typeface.MONOSPACE
+        else -> Typeface.DEFAULT
+      }
+      typeface = Typeface.create(base, Typeface.BOLD)
+    }
 
   private fun paint(color: ComposeColor, size: Float, bold: Boolean = false): Paint =
     Paint(Paint.ANTI_ALIAS_FLAG).apply {

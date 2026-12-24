@@ -3,6 +3,7 @@ package remix.myplayer.data.db.room.dao
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.OnConflictStrategy.Companion.IGNORE
 import androidx.room.OnConflictStrategy.Companion.REPLACE
 import remix.myplayer.data.db.room.entity.PlayEvent
@@ -32,6 +33,25 @@ interface PlayEventDao {
   // 报告年份选择：只统计播放事件
   @Query("SELECT DISTINCT year FROM play_events WHERE eventType = 'playback' ORDER BY year DESC")
   suspend fun distinctYears(): List<Int>
+
+  @Query(
+    """
+    SELECT year, COUNT(*) AS plays, SUM(CASE WHEN $VALID_PLAY THEN 1 ELSE 0 END) AS validPlays,
+      NULL AS place
+    FROM play_events
+    WHERE eventType = 'playback' AND canonicalId = :canonicalId
+    GROUP BY year ORDER BY year DESC
+    """
+  )
+  suspend fun songYears(canonicalId: String): List<ListeningYear>
+
+  // Read counts and ranks from the same snapshot. Reuse the exact Top list, including ties.
+  @Transaction
+  suspend fun listeningFootprint(canonicalId: String, limit: Int): List<ListeningYear> =
+    songYears(canonicalId).map { row ->
+      val index = topSongs(row.year, limit).indexOfFirst { it.canonicalId == canonicalId }
+      row.copy(place = index.takeIf { it >= 0 }?.plus(1))
+    }
 
   // ---- 播放类聚合（只统计 playback）----
   @Query("SELECT COUNT(*) FROM play_events WHERE eventType = 'playback' AND year = :year")
@@ -315,6 +335,14 @@ interface PlayEventDao {
   )
   suspend fun genreByQuarter(year: Int): List<GenreQuarterCount>
 }
+
+data class ListeningYear(
+  val year: Int,
+  val plays: Int,
+  val validPlays: Int,
+  /** One-based position in this year's Top list, null outside the published list. */
+  val place: Int?
+)
 
 data class TopPlayItem(
   val canonicalId: String,

@@ -1,12 +1,22 @@
 package remix.myplayer.ui.theme.report
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import androidx.core.os.ConfigurationCompat
+import remix.myplayer.ui.theme.AppTheme
+import remix.myplayer.ui.theme.Skin
+import remix.myplayer.ui.theme.readableOn
+import java.util.Locale
 
 /**
  * 报告展示层的唯一视觉来源：页面与海报共用同一份。
@@ -31,7 +41,9 @@ data class ReportTokens(
   val bodySize: TextUnit,
   val captionSize: TextUnit,
   val heroSize: TextUnit,
-  val chartHeight: Dp
+  val chartHeight: Dp,
+  val headingFont: FontFamily = FontFamily.Default,
+  val skin: Skin = Skin.CLASSIC
 )
 
 object ReportTokenDefaults {
@@ -86,11 +98,48 @@ object ReportTokenDefaults {
 
 val LocalReportTokens = staticCompositionLocalOf { ReportTokenDefaults.Dark }
 
+@Composable
+internal fun reportLocale(): Locale =
+  ConfigurationCompat.getLocales(LocalConfiguration.current)[0] ?: Locale.getDefault()
+
 /**
  * 由专辑主色派生报告令牌；没有主色时退回默认。
  *
  * 页面与海报必须共用这一个入口，否则两边配色会走偏。
  */
-fun reportTokensFor(paletteColors: List<Int>): ReportTokens =
-  paletteColors.firstOrNull()?.let { ReportTokenDefaults.fromAccent(it) }
-    ?: ReportTokenDefaults.Dark
+fun reportTokensFor(paletteColors: List<Int>, theme: AppTheme? = null): ReportTokens {
+  val annual = paletteColors.firstOrNull()?.let(ReportTokenDefaults::fromAccent)
+  if (theme == null || theme.isClassic) return annual ?: ReportTokenDefaults.Dark
+
+  // Blend this year's first album hue into the chosen skin. Test ink on the least
+  // favourable stop and on the card fill, also used by the exported bitmap.
+  val base = theme.mainBackground
+  val end = when {
+    theme.isBlack -> base
+    annual == null -> theme.selection
+    else -> lerp(base, annual.accent, if (theme.isLight) .14f else .18f)
+  }
+  val surfaces = listOf(base, end, theme.surface)
+  val limit = if (theme.isLight) surfaces.minBy(Color::luminance) else surfaces.maxBy(Color::luminance)
+  val tint = annual?.let { lerp(theme.highlight, it.accent, .22f) } ?: theme.highlight
+  return ReportTokenDefaults.Dark.copy(
+    skin = theme.skin,
+    accent = tint.readableOn(limit),
+    accentSoft = annual?.let { lerp(theme.secondary, it.accentSoft, .42f) } ?: theme.secondary,
+    bgTop = base,
+    bgBottom = end,
+    cardBg = theme.surface,
+    textPrimary = theme.textPrimary.readableOn(limit),
+    textSecondary = theme.textSecondary.readableOn(limit),
+    textFooter = theme.textSecondary.readableOn(limit),
+    pagePadding = 16.dp,
+    cardPadding = 14.dp,
+    cardGap = 6.dp,
+    cardRadius = theme.cardRadius,
+    sectionGap = 8.dp,
+    headingFont = theme.headingFont,
+    titleSize = theme.titleSize,
+    bodySize = theme.bodySize,
+    captionSize = theme.captionSize
+  )
+}

@@ -18,6 +18,7 @@ import remix.myplayer.helper.EQHelper
 import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.RouteAbout
 import remix.myplayer.ui.nav.RouteAppearance
+import remix.myplayer.ui.nav.RouteAnnualReport
 import remix.myplayer.ui.nav.RouteAnnualReportStory
 import remix.myplayer.ui.nav.RouteLibrarySync
 import remix.myplayer.ui.nav.RouteSongTags
@@ -82,8 +83,9 @@ fun SettingScreen() {
 
         AppearanceEntry()
 
+        val reportRoute = if (LocalTheme.current.isClassic) RouteAnnualReportStory else RouteAnnualReport
         ArrowPreference(R.string.annual_report) {
-          nav.navigate(RouteAnnualReportStory)
+          nav.navigate(reportRoute)
         }
 
         ArrowPreference(R.string.song_tags) {

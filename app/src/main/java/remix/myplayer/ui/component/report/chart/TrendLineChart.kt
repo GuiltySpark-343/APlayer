@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import remix.myplayer.data.db.room.dao.MonthCount
 import remix.myplayer.ui.component.report.reportTween
 import remix.myplayer.ui.theme.report.LocalReportTokens
+import remix.myplayer.ui.theme.report.reportLocale
+import java.text.DateFormatSymbols
 
 /**
  * 12 个月收听时长折线：带网格线、渐变填充、峰值标注，按 PathMeasure 生长。
@@ -47,6 +49,7 @@ fun TrendLineChart(
     label = "trendLine"
   )
   val measurer = rememberTextMeasurer()
+  val names = DateFormatSymbols(reportLocale()).shortMonths
 
   ChartFrame(title = title, modifier = modifier, height = height) {
     Canvas(modifier = Modifier.fillMaxWidth().height(height)) {
@@ -105,13 +108,13 @@ fun TrendLineChart(
         val peak = points[peakIndex]
         drawCircle(color = tokens.accent, radius = 4.dp.toPx(), center = peak)
         val layout = measurer.measure(
-          AnnotatedString("%d 月".format(peakIndex + 1)),
+          AnnotatedString(names[peakIndex]),
           style = TextStyle(color = tokens.textSecondary, fontSize = tokens.captionSize)
         )
         drawText(
           textLayoutResult = layout,
           topLeft = Offset(
-            (peak.x - layout.size.width / 2f).coerceIn(0f, size.width - layout.size.width),
+            (peak.x - layout.size.width / 2f).coerceIn(0f, (size.width - layout.size.width).coerceAtLeast(0f)),
             top - labelPad
           )
         )

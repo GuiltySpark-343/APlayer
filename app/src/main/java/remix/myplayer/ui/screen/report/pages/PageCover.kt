@@ -2,11 +2,16 @@ package remix.myplayer.ui.screen.report.pages
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import remix.myplayer.R
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.ui.component.report.Caption
@@ -14,7 +19,6 @@ import remix.myplayer.ui.component.report.FadeInStaggered
 import remix.myplayer.ui.component.report.StoryPage
 import remix.myplayer.ui.screen.report.ReportStoryResult
 import remix.myplayer.ui.theme.report.LocalReportTokens
-import remix.myplayer.ui.widget.common.TextPrimary
 
 /** S0 开场：年份 + 主题词 + 开始提示。 */
 @Composable
@@ -28,18 +32,21 @@ fun PageCover(report: AnnualReport, story: ReportStoryResult) {
 
   StoryPage {
     FadeInStaggered(0) {
-      TextPrimary(
+      Text(
         text = report.year.toString(),
-        fontSize = tokens.heroSize * 2f,
+        fontSize = minOf(112f, (LocalConfiguration.current.screenWidthDp - 40) /
+          (2.8f * LocalDensity.current.fontScale)).coerceAtLeast(28f).sp,
+        fontFamily = tokens.headingFont,
         fontWeight = FontWeight.Bold,
         color = tokens.textPrimary
       )
     }
     Spacer(Modifier.height(48.dp))
     FadeInStaggered(1) {
-      TextPrimary(
+      Text(
         text = keywordLabels.joinToString(" · "),
-        fontSize = tokens.titleSize * 1.5f,
+        fontSize = tokens.titleSize * 1.35f,
+        fontFamily = tokens.headingFont, textAlign = TextAlign.Center,
         fontWeight = FontWeight.Bold,
         color = tokens.accent
       )

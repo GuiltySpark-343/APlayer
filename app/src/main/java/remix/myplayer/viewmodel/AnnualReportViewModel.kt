@@ -9,7 +9,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -27,11 +30,12 @@ import remix.myplayer.repo.AlbumColorRepository
 import remix.myplayer.repo.PlayEventRepository
 import remix.myplayer.repo.PlayListRepository
 import remix.myplayer.ui.theme.report.ReportTokenDefaults
-import remix.myplayer.ui.theme.report.reportTokensFor
+import remix.myplayer.ui.theme.report.ReportTokens
 import remix.myplayer.ui.nav.MessageNotifier
 import remix.myplayer.ui.screen.report.ReportPoster
 import remix.myplayer.ui.screen.report.ReportStory
 import remix.myplayer.util.Util
+import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -60,20 +64,41 @@ class AnnualReportViewModel @Inject constructor(
   private val _state = MutableStateFlow(ReportUiState())
   val state = _state.asStateFlow()
 
-  fun load() {
-    viewModelScope.launch {
-      val years = playEventRepository.availableYears()
-      val year = _state.value.year.takeIf { it in years } ?: (years.firstOrNull() ?: currentYear())
-      val report = playEventRepository.annualReport(year)
-      _state.value = ReportUiState(
-        years = years,
-        year = year,
-        report = report,
-        previousReport = previousReportOf(years, year),
-        paletteColors = paletteColorsOf(report),
-        bestOverrides = bestOverridesOf(year),
-        loading = false
-      )
+  private var loadingJob: Job? = null
+  private var posterJob: Job? = null
+
+  fun load(requestedYear: Int? = null) {
+    loadingJob?.cancel()
+    posterJob?.cancel()
+    val preferred = requestedYear ?: _state.value.year
+    _state.value = ReportUiState(years = _state.value.years, year = preferred)
+    loadingJob = viewModelScope.launch {
+      try {
+        val years = playEventRepository.availableYears()
+        ensureActive()
+        // An explicit link must never silently open a different year after the data changes.
+        val year = requestedYear ?: preferred?.takeIf { it in years } ?: years.firstOrNull() ?: currentYear()
+        _state.value = _state.value.copy(years = years, year = year)
+        val report = playEventRepository.annualReport(year)
+        ensureActive()
+        val previous = previousReportOf(years, year)
+        val colors = paletteColorsOf(report)
+        val overrides = bestOverridesOf(year)
+        ensureActive()
+        _state.value = _state.value.copy(
+          report = report,
+          previousReport = previous,
+          paletteColors = colors,
+          bestOverrides = overrides,
+          loading = false
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        ensureActive()
+        Timber.w(e, "Could not read annual report")
+        _state.value = _state.value.copy(loading = false, loadFailed = true)
+      }
     }
   }
 
@@ -91,19 +116,7 @@ class AnnualReportViewModel @Inject constructor(
   }
 
   fun selectYear(year: Int) {
-    if (_state.value.year == year) return
-    _state.value = _state.value.copy(year = year, loading = true)
-    viewModelScope.launch {
-      val years = _state.value.years
-      val report = playEventRepository.annualReport(year)
-      _state.value = _state.value.copy(
-        report = report,
-        previousReport = previousReportOf(years, year),
-        paletteColors = paletteColorsOf(report),
-        bestOverrides = bestOverridesOf(year),
-        loading = false
-      )
-    }
+    if (_state.value.year != year || _state.value.loadFailed) load(year)
   }
 
   /** S4 年度之最：读取用户这一年的覆盖选择。 */
@@ -136,6 +149,7 @@ class AnnualReportViewModel @Inject constructor(
           updatedAt = System.currentTimeMillis()
         )
       )
+      if (_state.value.report !== report) return@launch
       _state.value = _state.value.copy(
         bestOverrides = _state.value.bestOverrides + (slot to next.key)
       )
@@ -192,8 +206,10 @@ class AnnualReportViewModel @Inject constructor(
   }
 
   /** P2：生成年度报告海报（预览用）。 */
-  fun generatePoster() {
-    viewModelScope.launch {
+  fun generatePoster(tokens: ReportTokens) {
+    posterJob?.cancel()
+    if (_state.value.posterBitmap != null && _state.value.posterTokens == tokens) return
+    posterJob = viewModelScope.launch {
       val report = _state.value.report ?: return@launch
       if (report.plays <= 0) {
         MessageNotifier.show(R.string.no_play_stat_data)
@@ -204,15 +220,19 @@ class AnnualReportViewModel @Inject constructor(
           context,
           report,
           ReportStory.analyze(report),
-          reportTokensFor(_state.value.paletteColors)
+          tokens
         )
       }
-      _state.value = _state.value.copy(posterBitmap = bitmap)
+      ensureActive()
+      if (_state.value.report === report) {
+        _state.value = _state.value.copy(posterBitmap = bitmap, posterTokens = tokens)
+      }
     }
   }
 
   fun dismissPoster() {
-    _state.value = _state.value.copy(posterBitmap = null)
+    posterJob?.cancel()
+    _state.value = _state.value.copy(posterBitmap = null, posterTokens = null)
   }
 
   /** P2：把海报存盘并返回分享 Intent。 */
@@ -430,8 +450,10 @@ data class ReportUiState(
   /** 年度之最的用户覆盖选择：slot → 选项 key。 */
   val bestOverrides: Map<String, String> = emptyMap(),
   val posterBitmap: Bitmap? = null,
+  val posterTokens: ReportTokens? = null,
   val sharePosterIntent: Intent? = null,
   val loading: Boolean = true,
+  val loadFailed: Boolean = false,
   val exportIntent: Intent? = null,
   val exportRequestId: Int = 0
 )

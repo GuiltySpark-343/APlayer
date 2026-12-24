@@ -3,7 +3,6 @@ package remix.myplayer.ui.screen.report
 import android.content.Context
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
-import androidx.navigation.NavController
 import remix.myplayer.R
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.ui.component.report.ThemedBackground
@@ -69,12 +68,12 @@ fun renderStoryPage(
   report: AnnualReport,
   story: ReportStoryResult,
   context: Context,
-  nav: NavController,
   viewModel: AnnualReportViewModel,
   paletteColors: List<Int>,
-  bestOverrides: Map<String, String>
+  bestOverrides: Map<String, String>,
+  pages: List<StoryPages.Entry>
 ) {
-  val id = StoryPages.visible(report).getOrNull(index)?.id
+  val id = pages.getOrNull(index)?.id
   ThemedBackground(backgroundFor(id ?: "")) {
     when (id) {
       "cover" -> PageCover(report, story)
@@ -89,7 +88,7 @@ fun renderStoryPage(
       "genre_evolution" -> PageGenreEvolution(report, context)
       "year_best" -> PageYearBest(report, bestOverrides) { slot -> viewModel.swapBest(slot) }
       "keywords" -> PageKeywords(report, story, context)
-      "share" -> PageShare(viewModel, nav)
+      "share" -> PageShare(viewModel)
       else -> PagePlaceholder(id ?: "")
     }
   }

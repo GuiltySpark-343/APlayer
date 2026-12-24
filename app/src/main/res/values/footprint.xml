@@ -1,0 +1,37 @@
+<resources>
+  <string name="footprint_title">Listening history</string>
+  <string name="footprint_short">History</string>
+  <string name="footprint_folder">Local folder</string>
+  <string name="footprint_folder_missing">This folder is unavailable</string>
+  <string name="footprint_remote">Online tracks have no local folder</string>
+  <string name="footprint_years">By listening year</string>
+  <string name="footprint_rank">No. %1$d</string>
+  <string name="footprint_unranked">Outside the top 10</string>
+  <string name="footprint_plays">Records %1$d · Valid plays %2$d</string>
+  <string name="footprint_empty">No listening records for this track yet</string>
+  <string name="footprint_error">Could not load listening records</string>
+  <string name="footprint_open_folder">Open folder</string>
+  <string name="footprint_open_year">Open the %1$d report</string>
+  <string name="report_header">Annual report</string>
+  <string name="report_short">Report</string>
+  <string name="report_story">Stories</string>
+  <string name="report_total">Time spent listening</string>
+  <string name="report_minutes">min</string>
+  <plurals name="report_days">
+    <item quantity="one">%1$d listening day</item>
+    <item quantity="other">%1$d listening days</item>
+  </plurals>
+  <plurals name="report_plays">
+    <item quantity="one">%1$d play</item>
+    <item quantity="other">%1$d plays</item>
+  </plurals>
+  <string name="report_months">By month</string>
+  <string name="report_time">Time</string>
+  <string name="report_count">Plays</string>
+  <string name="report_month_value">%1$s · %2$s</string>
+  <string name="report_top_songs">Most played tracks</string>
+  <string name="report_rank_by">By listen score</string>
+  <string name="report_again">Try again</string>
+  <string name="report_failed">Could not load the report</string>
+  <string name="report_empty_year">No listening data for %1$d</string>
+</resources>

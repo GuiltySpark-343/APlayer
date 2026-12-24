@@ -1,11 +1,9 @@
 package remix.myplayer.ui.screen.report.pages
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -16,6 +14,7 @@ import remix.myplayer.R
 import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.ui.component.report.FadeInStaggered
 import remix.myplayer.ui.component.report.StoryPage
+import remix.myplayer.ui.screen.report.SectionButton
 import remix.myplayer.ui.theme.report.LocalReportTokens
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.common.TextSecondary
@@ -90,14 +89,7 @@ private fun BestSlot(
       TextSecondary(text = value.second, fontSize = tokens.captionSize)
     }
     Spacer(Modifier.height(4.dp))
-    TextPrimary(
-      text = stringResource(R.string.story_swap),
-      fontSize = tokens.captionSize,
-      color = tokens.accent,
-      modifier = Modifier
-        .clickable { onSwap(slot) }
-        .padding(horizontal = 12.dp, vertical = 4.dp)
-    )
+    SectionButton(stringResource(R.string.story_swap)) { onSwap(slot) }
   }
 }
 

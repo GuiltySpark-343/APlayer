@@ -1,5 +1,7 @@
 package remix.myplayer.ui.component.report
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,6 +27,7 @@ fun StoryPage(
   Column(
     modifier = modifier
       .fillMaxSize()
+      .verticalScroll(rememberScrollState())
       .padding(horizontal = tokens.pagePadding, vertical = 32.dp),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,

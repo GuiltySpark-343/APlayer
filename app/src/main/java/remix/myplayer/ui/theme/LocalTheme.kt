@@ -77,7 +77,8 @@ data class AppTheme(
   val navigationBar = if (coloredNaviBar) primary else mainBackground
 
   private val density = skin.metrics()
-  val cardShape = RoundedCornerShape(density.radius.dp)
+  val cardRadius = density.radius.dp
+  val cardShape = RoundedCornerShape(cardRadius)
   val controlShape = RoundedCornerShape(density.controlRadius.dp)
   val artworkShape: Shape = when (skin) {
     Skin.CLASSIC, Skin.RECORD, Skin.MIST -> CircleShape

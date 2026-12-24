@@ -56,7 +56,6 @@ import remix.myplayer.ui.screen.SupportScreen
 import remix.myplayer.ui.screen.TagEditScreen
 import remix.myplayer.ui.screen.report.AnnualReportScreen
 import remix.myplayer.ui.screen.sync.LibrarySyncScreen
-import remix.myplayer.ui.screen.report.ReportStoryScreen
 import remix.myplayer.ui.screen.tag.TagFilterScreen
 import remix.myplayer.ui.screen.tag.TagManagerScreen
 import remix.myplayer.ui.screen.crop.CropScreen
@@ -71,6 +70,7 @@ import remix.myplayer.ui.screen.smb.SmbDetailScreen
 import remix.myplayer.ui.screen.webdav.WebDavDetailScreen
 import remix.myplayer.util.Constants
 import remix.myplayer.viewmodel.libraryViewModel
+import remix.myplayer.viewmodel.mainViewModel
 import java.io.File
 import kotlin.reflect.KClass
 import kotlin.reflect.typeOf
@@ -121,6 +121,7 @@ fun AppNav() {
 
   // 消费 Activity intent 登记的一次性路由请求（见 PendingRoute）
   val nav = LocalNavController.current
+  PlayerReturnEffect(nav, mainViewModel.playingScreenState)
   val pendingRoute by PendingRoute.route.collectAsStateWithLifecycle()
   LaunchedEffect(pendingRoute) {
     pendingRoute?.let {
@@ -178,23 +179,7 @@ fun AppNav() {
               AboutScreen()
             }
 
-            composable<DetailScreenRoute>(
-              typeMap = mapOf(
-                typeOf<Album?>() to ModelRouteType.album,
-                typeOf<Artist?>() to ModelRouteType.artist,
-                typeOf<Genre?>() to ModelRouteType.genre,
-                typeOf<PlayList?>() to ModelRouteType.playList,
-                typeOf<Folder?>() to ModelRouteType.folder,
-              ),
-              enterTransition = enterTransition(),
-              exitTransition = exitTransition(),
-              popEnterTransition = popEnterTransition(),
-              popExitTransition = popExitTransition(),
-            ) {
-              val route = it.toRoute<DetailScreenRoute>()
-
-              DetailScreen(route.findNotNull())
-            }
+            detailDestination { model -> DetailScreen(model) }
 
             normalAnimatedScreen("${RouteCustomSort}/{id}", arguments = listOf(navArgument("id") {
               type = NavType.LongType
@@ -307,12 +292,12 @@ fun AppNav() {
               LibrarySyncScreen(automatic = entry.arguments?.getBoolean("start") == true)
             }
 
-            normalAnimatedScreen(RouteAnnualReport) {
-              AnnualReportScreen()
+            annualReportDestination { year ->
+              AnnualReportScreen(initialYear = year)
             }
 
             normalAnimatedScreen(RouteAnnualReportStory) {
-              ReportStoryScreen()
+              AnnualReportScreen(startWithStory = true)
             }
 
             normalAnimatedScreen(RouteSongTags) {
@@ -340,6 +325,35 @@ fun AppNav() {
         snackBarHostState.showSnackbar(it)
       }
     }
+  }
+}
+
+internal fun NavGraphBuilder.detailDestination(content: @Composable (APlayerModel) -> Unit) {
+  composable<DetailScreenRoute>(
+    typeMap = mapOf(
+      typeOf<Album?>() to ModelRouteType.album,
+      typeOf<Artist?>() to ModelRouteType.artist,
+      typeOf<Genre?>() to ModelRouteType.genre,
+      typeOf<PlayList?>() to ModelRouteType.playList,
+      typeOf<Folder?>() to ModelRouteType.folder,
+    ),
+    enterTransition = enterTransition(),
+    exitTransition = exitTransition(),
+    popEnterTransition = popEnterTransition(),
+    popExitTransition = popExitTransition(),
+  ) {
+    content(it.toRoute<DetailScreenRoute>().findNotNull())
+  }
+}
+
+internal fun annualReportRoute(year: Int) = "$RouteAnnualReport?year=$year"
+
+internal fun NavGraphBuilder.annualReportDestination(content: @Composable (Int?) -> Unit) {
+  normalAnimatedScreen(
+    "$RouteAnnualReport?year={year}",
+    arguments = listOf(navArgument("year") { type = NavType.IntType; defaultValue = 0 })
+  ) { entry ->
+    content(entry.arguments?.getInt("year")?.takeIf { it > 0 })
   }
 }
 
@@ -408,7 +422,8 @@ private object ModelRouteType {
       if (value.isEmpty()) {
         return null
       }
-      return Json.decodeFromString(kClass.serializer(), Uri.decode(value))
+      // Navigation already decoded the query parameter. A literal %20 may be a directory name.
+      return Json.decodeFromString(kClass.serializer(), value)
     }
 
     override fun serializeAsValue(value: T?): String {
