@@ -14,23 +14,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import remix.myplayer.ui.theme.Skin
+import remix.myplayer.ui.theme.readableForeground
+import remix.myplayer.ui.theme.readableOn
 import remix.myplayer.ui.theme.report.LocalReportTokens
+import remix.myplayer.ui.theme.report.ReportTokens
 
 /** 上下文字安全区占画布的比例（与 docs/report-asset-spec.md 的 570/2430、1860/2430 对齐）。 */
 private const val TEXT_BAND_FRACTION = 0.235f
 
 /** scrim 只需要 8×8 的亮度统计，采样用 4 倍降采样的小图即可，避免整张大图常驻内存。 */
 private const val SCRIM_SAMPLE_IN_SAMPLE_SIZE = 4
+
+// Keep the same ink as the poster. Even the brightest/darkest artwork pixel
+// must leave room for it at both stops of the annual gradient.
+private fun ReportTokens.artworkOpacity(): Float {
+  val inks = listOf(textPrimary, textSecondary, textFooter, accent)
+  val stops = listOf(bgTop, bgBottom)
+  return listOf(.06f, .03f, .01f).firstOrNull { opacity ->
+    stops.all { stop ->
+      val worst = stop.readableForeground().copy(alpha = opacity).compositeOver(stop)
+      inks.all { it.readableOn(worst) == it }
+    }
+  } ?: 0f
+}
 
 /**
  * 报告页底图：灰度底图 **按主色染色** + 压暗 + 上下文字区自动 scrim。
@@ -46,10 +64,14 @@ fun ThemedBackground(
 ) {
   val tokens = LocalReportTokens.current
   if (tokens.skin != Skin.CLASSIC) {
-    // Let the annual gradient show through, including light themes with dark type.
+    // BlendMode.Color can make a translucent bitmap opaque. Fade the finished
+    // artwork layer so the pager's annual gradient stays behind the text.
+    val opacity = remember(tokens) { tokens.artworkOpacity() }
     Box(modifier.fillMaxSize()) {
-      Image(painterResource(resId), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
-        alpha = .06f, colorFilter = ColorFilter.tint(tokens.accentSoft, BlendMode.Color))
+      if (opacity > 0f) {
+        Image(painterResource(resId), null, Modifier.fillMaxSize().alpha(opacity), contentScale = ContentScale.Crop,
+          colorFilter = ColorFilter.tint(tokens.accentSoft, BlendMode.Color))
+      }
       content()
     }
     return

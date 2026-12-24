@@ -2,13 +2,18 @@ package remix.myplayer.ui.screen.report
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Looper
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -43,6 +48,8 @@ import remix.myplayer.data.prefs.ThemePrefs
 import remix.myplayer.repo.AlbumColorRepository
 import remix.myplayer.repo.PlayEventRepoImpl
 import remix.myplayer.repo.PlayListRepoImpl
+import remix.myplayer.ui.component.report.LocalReduceMotion
+import remix.myplayer.ui.component.report.StoryPager
 import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.RouteAnnualReportStory
 import remix.myplayer.ui.nav.annualReportDestination
@@ -53,6 +60,8 @@ import remix.myplayer.ui.theme.Appearance
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.theme.ProvideAppFontScale
 import remix.myplayer.ui.theme.Skin
+import remix.myplayer.ui.theme.contrastRatio
+import remix.myplayer.ui.theme.report.LocalReportTokens
 import remix.myplayer.ui.theme.report.reportTokensFor
 import remix.myplayer.viewmodel.AnnualReportViewModel
 import java.io.File
@@ -118,6 +127,53 @@ class FootprintReportTest : ReportTest() {
   }
 
   private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+  @Test fun storyCoverAndOverviewKeepReadableTypeOverRenderedArtwork() {
+    val report = runBlocking {
+      repository.record(event("first").copy(year = 2021, audioId = null))
+      repository.annualReport(2021)
+    }
+    val pages = StoryPages.visible(report)
+    val story = ReportStory.analyze(report)
+    val palette = listOf(0xff0044ff.toInt())
+    val look = mutableStateOf(AppTheme())
+    val page = mutableStateOf(0)
+    lateinit var view: View
+    compose.setContent {
+      view = LocalView.current
+      CompositionLocalProvider(
+        LocalReportTokens provides reportTokensFor(palette, look.value),
+        LocalTheme provides look.value,
+        LocalReduceMotion provides true
+      ) {
+        StoryPager(1) {
+          renderStoryPage(page.value, report, story, context, model, palette, emptyMap(), pages)
+        }
+      }
+    }
+    val failures = mutableListOf<String>()
+    for (skin in Skin.entries.filterNot { it == Skin.CLASSIC }) {
+      for (mode in listOf(ThemePrefs.DARK, ThemePrefs.LIGHT)) for (index in 0..1) {
+        compose.runOnIdle {
+          look.value = AppTheme(theme = mode, appearance = Appearance(skin = skin))
+          page.value = index
+        }
+        val image = compose.runOnIdle {
+          Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }
+        val tokens = reportTokensFor(palette, look.value)
+        val inks = listOf(tokens.textPrimary, tokens.accent, tokens.textSecondary, tokens.textFooter)
+        // Sample the actual rendered margins, outside the text and the pager dots.
+        val lowest = (1..18).minOf { point ->
+          val bg = Color(image.getPixel(4, image.height * point / 20))
+          inks.minOf { contrastRatio(it, bg) }
+        }
+        image.recycle()
+        if (lowest < 4.5) failures += "$skin $mode $index $lowest"
+      }
+    }
+    assertTrue(failures.joinToString(), failures.isEmpty())
+  }
 
   @Test fun themedSettingsOpensTheStoryAndReturnsThroughItAfterChangingSkin() {
     runBlocking { repository.record(event("latest").copy(year = 2025, audioId = null)) }
