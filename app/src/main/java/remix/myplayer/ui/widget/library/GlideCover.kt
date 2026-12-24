@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,12 +46,17 @@ fun GlideCover(
       else -> placeholder(ArtworkPlaceholder(theme))
     }
   }
-  GlideImage(
-    model = model,
-    failure = placeHolder,
-    loading = placeHolder,
-    contentDescription = null,
-    contentScale = ContentScale.Crop,
-    modifier = coverModifier
-  )
+  // A lazy row can reattach with the same model but a new placeholder. Glide Compose
+  // beta01 then queues a request from both onAttach and onNewRequest on the same node.
+  // Reuse the image node only for the lifetime of this remembered placeholder.
+  key(placeHolder) {
+    GlideImage(
+      model = model,
+      failure = placeHolder,
+      loading = placeHolder,
+      contentDescription = null,
+      contentScale = ContentScale.Crop,
+      modifier = coverModifier
+    )
+  }
 }
