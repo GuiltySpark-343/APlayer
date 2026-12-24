@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.palette.graphics.Palette.Swatch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +34,6 @@ import remix.myplayer.service.playback.PlaybackUiState
 import remix.myplayer.ui.nav.MessageNotifier
 import remix.myplayer.util.Util
 import timber.log.Timber
-import javax.inject.Inject
 
 @HiltViewModel
 class PlaybackViewModel @Inject constructor(
@@ -67,12 +68,8 @@ class PlaybackViewModel @Inject constructor(
     )
   }
 
-  private val _seekBarUiState = MutableStateFlow(SeekBarUiState())
-  val seekBarUiState = _seekBarUiState.asStateFlow()
-
-  fun setSeekbarUiState(overrideProgress: Long?, interacting: Boolean) {
-    _seekBarUiState.value = SeekBarUiState(overrideProgress, interacting)
-  }
+  internal val seekPreview = SeekPreview(viewModelScope)
+  val seekBarUiState = seekPreview.state
 
   fun removeFromQueue(id: Long) {
     MusicServiceRemote.removeFromQueue(listOf(id))
@@ -106,7 +103,7 @@ class PlaybackViewModel @Inject constructor(
         }.coerceAtLeast(0L).coerceAtMost(maxPosition)
 
         setProgress(target)
-        setSeekbarUiState(target, true)
+        seekPreview.hold(target)
         currentTarget = target
 
         if (target == 0L || (duration > 0L && target == duration)) {
@@ -120,7 +117,7 @@ class PlaybackViewModel @Inject constructor(
 
   fun stopContinuousSeek() {
     if (continuousSeekJob != null) {
-      setSeekbarUiState(null, false)
+      seekPreview.clear()
       continuousSeekJob?.cancel()
       continuousSeekJob = null
     }
@@ -164,3 +161,45 @@ data class SeekBarUiState(
   val uiProgress: Long? = null,
   val interacting: Boolean = false,
 )
+
+/** The 400 ms release window belongs to playback, not to the currently visible seekbar. */
+internal class SeekPreview(private val scope: CoroutineScope) {
+  private val current = MutableStateFlow(SeekBarUiState())
+  val state = current.asStateFlow()
+  private var pendingClear: Job? = null
+  private var dragging = false
+
+  fun drag(position: Long) = update(position, fromSlider = true)
+  fun hold(position: Long) = update(position, fromSlider = false)
+
+  private fun update(position: Long, fromSlider: Boolean) {
+    pendingClear?.cancel()
+    pendingClear = null
+    dragging = fromSlider
+    current.value = SeekBarUiState(position, true)
+  }
+
+  fun release(commit: (Long) -> Unit) {
+    if (!dragging) return
+    val position = current.value.uiProgress ?: return
+    dragging = false
+    pendingClear = scope.launch {
+      delay(400)
+      current.value = SeekBarUiState()
+      pendingClear = null
+    }
+    commit(position)
+  }
+
+  // Ignore a disposed slider if the preview belongs to a released seek or a long press.
+  fun cancelDrag() {
+    if (dragging) clear()
+  }
+
+  fun clear() {
+    pendingClear?.cancel()
+    pendingClear = null
+    dragging = false
+    current.value = SeekBarUiState()
+  }
+}

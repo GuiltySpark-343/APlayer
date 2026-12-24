@@ -2,15 +2,15 @@ package remix.myplayer.ui.screen.playing
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -22,32 +22,33 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.widget.common.LineSlider
 import remix.myplayer.ui.widget.common.defaultLineSliderProperties
 import remix.myplayer.util.Util
+import remix.myplayer.viewmodel.SeekPreview
 import remix.myplayer.viewmodel.playbackViewModel
-import kotlin.math.roundToLong
 
 @Composable
 internal fun PlayingSeekbarWithText(swatch: Palette.Swatch, visible: Boolean, compact: Boolean) {
   val playbackVM = playbackViewModel
-  val scope = rememberCoroutineScope()
   PlayerProgress(visible) { progress, duration ->
-    val seek by playbackVM.seekBarUiState.collectAsStateWithLifecycle()
-    val elapsed = (seek.uiProgress ?: progress).coerceIn(0L, duration.coerceAtLeast(0L))
-    PlayerSeekbar(elapsed, duration, Color(swatch.rgb), compact,
-      onSeek = { playbackVM.setSeekbarUiState(it.roundToLong(), true) },
-      onDone = {
-        playbackVM.setProgress(playbackVM.seekBarUiState.value.uiProgress ?: progress)
-        scope.launch {
-          delay(400)
-          playbackVM.setSeekbarUiState(null, false)
-        }
-      })
+    InteractiveSeekbar(progress, duration, Color(swatch.rgb), compact, playbackVM.seekPreview, playbackVM::setProgress)
   }
+}
+
+@Composable
+internal fun InteractiveSeekbar(
+  progress: Long, duration: Long, swatch: Color, compact: Boolean,
+  preview: SeekPreview, onCommit: (Long) -> Unit
+) {
+  val seek by preview.state.collectAsStateWithLifecycle()
+  DisposableEffect(preview) { onDispose { preview.cancelDrag() } }
+  val elapsed = (seek.uiProgress ?: progress).coerceIn(0L, duration.coerceAtLeast(0L))
+  PlayerSeekbar(elapsed, duration, swatch, compact,
+    onSeek = { preview.drag(it.roundToLong()) },
+    onDone = { preview.release(onCommit) })
 }
 
 @Composable

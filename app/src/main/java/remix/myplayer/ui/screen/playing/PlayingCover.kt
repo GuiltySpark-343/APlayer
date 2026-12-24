@@ -1,33 +1,42 @@
 package remix.myplayer.ui.screen.playing
 
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
-import com.bumptech.glide.integration.compose.GlideImage
-import com.bumptech.glide.integration.compose.placeholder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bumptech.glide.Glide
+import java.util.concurrent.ExecutionException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import remix.myplayer.R
 import remix.myplayer.data.model.audio.Song
 import remix.myplayer.data.prefs.SettingPrefs
-import remix.myplayer.glide.addBitmapListener
 import remix.myplayer.service.Command
 import remix.myplayer.service.playback.MusicStateSource
 import remix.myplayer.ui.theme.ArtworkPlaceholder
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.viewmodel.ArtworkRequest
+import remix.myplayer.viewmodel.ArtworkSwatches
 import remix.myplayer.viewmodel.playbackViewModel
 import remix.myplayer.viewmodel.settingViewModel
-import remix.myplayer.viewmodel.ArtworkRequest
 
 /**
  * 封面切换动画样式
@@ -79,7 +88,6 @@ enum class PlayingCoverAnimationStyle(val prefValue: String) {
   }
 }
 
-@OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 internal fun PlayingCover(modifier: Modifier, song: Song, visible: Boolean) {
   val playbackVM = playbackViewModel
@@ -95,7 +103,31 @@ internal fun PlayingCover(modifier: Modifier, song: Song, visible: Boolean) {
   val systemMotion = systemMotionEnabled()
   val animate = visible && theme.appearance.motion && systemMotion
   val rotating = shouldRotate(visible, playback.isPlaying, theme.appearance.motion, systemMotion)
-  val fallback = remember(theme) { ArtworkPlaceholder(theme, fullBleed = true) }
+  val app = LocalContext.current.applicationContext
+  AnimatedPlayingCover(
+    modifier, song, playbackVM.artwork, background, { loadCoverBitmap(app, it) },
+    coverAnimationStyle, coverAnimationSpeed, isPrevious, animate, rotating
+  ) {
+    val actual = progress.value
+    val position = seek.value.uiProgress ?: actual.position
+    if (actual.duration > 0L) (position.toFloat() / actual.duration).coerceIn(0f, 1f) else 0f
+  }
+}
+
+@Composable
+internal fun AnimatedPlayingCover(
+  modifier: Modifier, song: Song, swatches: ArtworkSwatches, background: Int,
+  load: suspend (Song) -> Bitmap?,
+  coverAnimationStyle: PlayingCoverAnimationStyle = PlayingCoverAnimationStyle.CLASSIC,
+  coverAnimationSpeed: Float = 1f,
+  isPrevious: Boolean = false,
+  animate: Boolean = true,
+  rotating: Boolean = false,
+  progress: () -> Float = { 0f }
+) {
+  val theme = LocalTheme.current
+  val fallback = if (theme.appearance.isClassicPlayer) painterResource(theme.albumPlaceHolder)
+    else remember(theme) { ArtworkPlaceholder(theme, fullBleed = true) }
 
   AnimatedContent(
     targetState = song,
@@ -110,11 +142,19 @@ internal fun PlayingCover(modifier: Modifier, song: Song, visible: Boolean) {
     },
     label = "CoverAnimation"
   ) { currentSong ->
-    val request = remember(currentSong, theme.skin, background) { ArtworkRequest(currentSong, theme.skin, background) }
+    // The song layer outlives each individual frame and its palette policy. In particular, a
+    // missing cover is a completed load. Restyling it must not start another network lookup.
+    var bitmap by remember(currentSong) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(currentSong) { bitmap = load(currentSong) }
+    val cover = bitmap
     if (currentSong == song) {
-      DisposableEffect(request) {
-        playbackVM.artwork.begin(request)
-        onDispose { playbackVM.artwork.end(request) }
+      // An interrupted A → B → A transition can reuse the first A without a new load callback.
+      // Reactivate its stored bitmap and give the palette job a fresh identity each time.
+      DisposableEffect(currentSong, theme.skin, background, cover, swatches) {
+        val request = ArtworkRequest(currentSong, theme.skin, background)
+        swatches.begin(request)
+        swatches.update(request, cover)
+        onDispose { swatches.end(request) }
       }
     }
     val imageModifier = Modifier.fillMaxSize()
@@ -140,28 +180,30 @@ internal fun PlayingCover(modifier: Modifier, song: Song, visible: Boolean) {
       else -> imageModifier
     }
 
-    PlayerArtwork(contentModifier, currentSong, rotating && currentSong == song, progress = {
-      val actual = progress.value
-      val position = seek.value.uiProgress ?: actual.position
-      if (actual.duration > 0L) (position.toFloat() / actual.duration).coerceIn(0f, 1f) else 0f
-    }) { frame ->
-      key(request) {
-        val placeholder = if (theme.appearance.isClassicPlayer) placeholder(theme.albumPlaceHolder)
-          else placeholder(fallback)
-        GlideImage(
-          model = currentSong,
-          contentDescription = stringResource(R.string.player_show_cover),
-          contentScale = ContentScale.Crop,
-          failure = placeholder,
-          loading = placeholder,
-          modifier = frame
-        ) { builder ->
-          if (!request.enabled) builder
-          else builder.disallowHardwareConfig().addBitmapListener { bitmap ->
-            playbackVM.artwork.update(request, bitmap)
-          }
-        }
+    PlayerArtwork(contentModifier, currentSong, rotating && currentSong == song, progress) { frame ->
+      val description = stringResource(R.string.player_show_cover)
+      if (cover != null) {
+        Image(remember(cover) { cover.asImageBitmap() }, description, frame, contentScale = ContentScale.Crop)
+      } else {
+        Image(fallback, description, frame, contentScale = ContentScale.Crop)
       }
     }
+  }
+}
+
+private suspend fun loadCoverBitmap(app: Context, song: Song): Bitmap? = runInterruptible(Dispatchers.IO) {
+  if (!song.valid()) return@runInterruptible null
+  val display = app.resources.displayMetrics
+  val side = minOf(display.widthPixels, display.heightPixels).coerceIn(512, 1536)
+  val requests = Glide.with(app)
+  val target = requests.asBitmap().load(song).disallowHardwareConfig().fitCenter().submit(side, side)
+  try {
+    // The player owns a bounded immutable copy. Glide can reclaim its resource immediately,
+    // including while the old layer is still being drawn during an interrupted transition.
+    target.get().copy(Bitmap.Config.ARGB_8888, false)
+  } catch (_: ExecutionException) {
+    null
+  } finally {
+    requests.clear(target)
   }
 }

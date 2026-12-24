@@ -56,7 +56,7 @@ internal class ArtworkSwatches(
       return
     }
 
-    // Glide owns the original. Only a small independent image crosses the thread boundary.
+    // Sampling on a small independent image keeps the palette job separate from the displayed cover.
     val scale = (128f / maxOf(bitmap.width, bitmap.height)).coerceAtMost(1f)
     val sample = if (scale == 1f) bitmap.copy(Bitmap.Config.ARGB_8888, false) else {
       Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).roundToInt().coerceAtLeast(1),
