@@ -170,12 +170,17 @@ class RecentImportsTest : SyncAndroidTest() {
 
     private fun songs() = indexed.map { (path, id) -> song(id, "/music/$path") }
 
-    suspend fun sync(): SyncResult {
+    fun removeFromPhone(file: SyncFile) {
+      check(localFiles.removeAll { it.relativePath == file.relativePath })
+      indexed.remove(file.relativePath)
+    }
+
+    suspend fun sync(mode: SyncMode? = null, restoreIds: Set<String>? = null): SyncResult {
       val storage = store()
       val engine = engine(storage)
       val inspection = engine.inspect()
-      val mode = if (inspection.plan.initial) SyncMode.RECEIVE else SyncMode.DAILY
-      val result = engine.transfer(inspection, mode)
+      val defaultMode = if (inspection.plan.initial) SyncMode.RECEIVE else SyncMode.DAILY
+      val result = engine.transfer(inspection, mode ?: defaultMode, restoreIds)
       storage.visibleImports(current, storage.read(current), inspection.history, ::songs)
       return result
     }
@@ -268,6 +273,68 @@ class RecentImportsTest : SyncAndroidTest() {
     scenario.cancelBeforeVerify = false
     assertEquals(0, scenario.sync().downloads)
     assertEquals(third, store().recentImports.first())
+  }
+
+  @Test fun retryingACancelledSamePathRestoreStartsANewBatchEvenWhenTheMediaIdIsReused() = runBlocking {
+    val scenario = DelayedIndex()
+    scenario.indexed[b.relativePath] = 12L
+    assertEquals(2, scenario.sync().downloads)
+    assertEquals(first + second, store().recentImports.first())
+
+    scenario.removeFromPhone(b)
+    scenario.indexed[b.relativePath] = 12L
+    scenario.cancelBeforeVerify = true
+    assertTrue(runCatching { scenario.sync(SyncMode.RESTORE) }.exceptionOrNull() is CancellationException)
+    val interrupted = store().read(current)
+    assertEquals(SyncMode.RESTORE, interrupted.checkpoint?.mode)
+    assertEquals(listOf(b), interrupted.additions.map { it.source })
+    assertEquals(b.relativePath, interrupted.additions.single().local.path)
+    assertEquals(12L, interrupted.additions.single().local.mediaId)
+    assertTrue(interrupted.indexing.isEmpty())
+    assertEquals(first + second, store().recentImports.first())
+
+    scenario.cancelBeforeVerify = false
+    val retry = scenario.sync()
+    assertEquals(0, retry.downloads)
+    assertEquals(interrupted.additions, retry.additions)
+    assertEquals(second, store().recentImports.first())
+  }
+
+  @Test fun offlineIndexingBeforeAndDuringAnInterruptedRestoreDoesNotMergeTheBatches() = runBlocking {
+    val scenario = DelayedIndex()
+    assertEquals(1, scenario.sync().waiting)
+    scenario.indexed[b.relativePath] = 12L
+    scenario.refresh()
+    assertEquals(first + second, store().recentImports.first())
+
+    scenario.removeFromPhone(b)
+    scenario.cancelBeforeVerify = true
+    val failure = runCatching { scenario.sync(SyncMode.RESTORE, setOf(b.id)) }.exceptionOrNull()
+    assertTrue(failure is CancellationException)
+    assertEquals(listOf(b), store().read(current).indexing.map { it.source })
+    scenario.indexed[b.relativePath] = 42L
+    scenario.refresh()
+    assertTrue(store().read(current).indexing.isEmpty())
+    assertEquals(first + second, store().recentImports.first())
+
+    scenario.cancelBeforeVerify = false
+    assertEquals(0, scenario.sync().downloads)
+    assertEquals(setOf(ImportedSong(42, "/music/2024/b.mp3", 16)), store().recentImports.first())
+  }
+
+  @Test fun restoringARemovedPendingFileCannotInheritTheRejectedEntryOnRetry() = runBlocking {
+    val scenario = DelayedIndex()
+    assertEquals(1, scenario.sync().waiting)
+    scenario.removeFromPhone(b)
+    scenario.indexed[b.relativePath] = 12L
+    scenario.cancelBeforeVerify = true
+    val failure = runCatching { scenario.sync(SyncMode.RESTORE, setOf(b.id)) }.exceptionOrNull()
+    assertTrue(failure is CancellationException)
+    assertEquals(first, store().recentImports.first())
+
+    scenario.cancelBeforeVerify = false
+    assertEquals(0, scenario.sync().downloads)
+    assertEquals(second, store().recentImports.first())
   }
 
   @Test fun anEarlierTrackOnlyReceiptRemainsReadableUntilARealNewBatchArrives() = runBlocking {

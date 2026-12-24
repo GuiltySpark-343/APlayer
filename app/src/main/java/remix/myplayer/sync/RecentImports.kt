@@ -19,13 +19,28 @@ internal data class ImportedSong(val id: Long, val path: String, val size: Long)
 internal data class ImportReceipt(
   val tracks: Set<ImportedSong> = emptySet(),
   val batch: Long = 0,
-  val origins: Map<String, Long> = emptyMap()
+  val origins: Map<String, Long> = emptyMap(),
+  val pending: Set<String> = emptySet()
 ) {
   fun updated(
     candidates: Map<String, ImportedSong?>,
     visible: Set<ImportedSong>,
-    carried: Set<String>?
+    beforeTransfer: SyncHistory?,
+    stillWaiting: Set<String>
   ): ImportReceipt {
+    val carried = when {
+      beforeTransfer == null -> null // Offline refresh of this batch.
+      // Interrupted additions also include fresh restores to previously indexed paths.
+      // Only items still pending at the last successful update can belong to an older batch.
+      beforeTransfer.interrupted -> {
+        // A removed pending file may have been explicitly restored at the same target.
+        val restored = beforeTransfer.checkpoint?.restoreIds.orEmpty()
+        beforeTransfer.additions.mapNotNullTo(hashSetOf()) { entry ->
+          entry.originKey().takeIf { it in pending && entry.source.id !in restored }
+        }
+      }
+      else -> beforeTransfer.indexing.mapTo(hashSetOf()) { it.originKey() }
+    }
     val next = maxOf(batch, origins.values.maxOrNull() ?: 0) + 1
     var newest = batch
     val songs = tracks.toMutableSet()
@@ -42,7 +57,7 @@ internal data class ImportReceipt(
       }
       songs.add(song)
     }
-    return ImportReceipt(songs, newest, batches)
+    return ImportReceipt(songs, newest, batches, stillWaiting)
   }
 }
 
@@ -59,13 +74,16 @@ internal suspend fun SyncState.visibleImports(
   if (!history.initialized || history.interrupted || history.problem != null ||
     history.checkpoint != null || history.publishing != null) return emptyList()
 
-  val pending = history.indexing.mapTo(hashSetOf()) { it.local.path }
+  val pendingPaths = history.indexing.mapTo(hashSetOf()) { it.local.path }
+  val pending = hashSetOf<String>()
   val candidates = mutableMapOf<String, ImportedSong?>()
   for (entry in history.additions) {
     val source = entry.source
     if (source.kind != "audio" || source.sha256 !in history.audio || source.size <= 0) continue
     val local = entry.local
-    candidates[entry.originKey()] = if (local.path in pending || local.absolutePath.isNullOrBlank() ||
+    val key = entry.originKey()
+    if (local.path in pendingPaths) pending.add(key)
+    candidates[key] = if (key in pending || local.absolutePath.isNullOrBlank() ||
       local.mediaId == null || local.mediaId <= 0) null
     else ImportedSong(local.mediaId, local.absolutePath, source.size)
   }
@@ -73,11 +91,9 @@ internal suspend fun SyncState.visibleImports(
 
   val indexed = candidates.values.filterNotNullTo(hashSetOf())
   val visible = if (indexed.isEmpty()) emptyList() else library().filter { it.isLocal() && ImportedSong(it) in indexed }
-  val carried = beforeTransfer?.let {
-    // SyncEngine resumes interrupted additions, otherwise only the pending index queue survives.
-    (if (it.interrupted) it.additions else it.indexing).mapTo(hashSetOf()) { entry -> entry.originKey() }
-  }
   currentCoroutineContext().ensureActive()
-  rememberImports(connection) { it.updated(candidates, visible.mapTo(hashSetOf(), ::ImportedSong), carried) }
+  rememberImports(connection) {
+    it.updated(candidates, visible.mapTo(hashSetOf(), ::ImportedSong), beforeTransfer, pending)
+  }
   return visible
 }
