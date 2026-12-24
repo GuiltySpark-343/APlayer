@@ -117,6 +117,14 @@ internal class SyncState(context: Context, private val box: SecretBox = DeviceBo
 
   fun write(connection: SyncConnection, history: SyncHistory) {
     persist(connection.history(), json.encodeToString(history))
+    val target = history.publishing ?: return
+    if (history.checkpoint?.mode == SyncMode.RESTORE && target.source.kind == "audio") {
+      try {
+        rememberImports(connection) { it.withoutOrigin(target) }
+      } catch (_: Exception) {
+        // An inaccessible display cache must never interrupt publication or checkpointing.
+      }
+    }
   }
 
   @Synchronized

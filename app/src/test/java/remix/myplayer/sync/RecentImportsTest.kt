@@ -323,14 +323,36 @@ class RecentImportsTest : SyncAndroidTest() {
   }
 
   @Test fun restoringARemovedPendingFileCannotInheritTheRejectedEntryOnRetry() = runBlocking {
+    retryRemovedPendingRestore(setOf(b.id))
+  }
+
+  @Test fun aDailyInterruptionCannotForgetAnEarlierExplicitRestoreAtTheSamePath() = runBlocking {
+    retryRemovedPendingRestore(setOf(b.id), interruptDaily = true)
+  }
+
+  @Test fun restoringAllWithoutListingIdsAlsoReplacesAnOldPendingOrigin() = runBlocking {
+    retryRemovedPendingRestore(null)
+  }
+
+  private suspend fun retryRemovedPendingRestore(ids: Set<String>?, interruptDaily: Boolean = false) {
     val scenario = DelayedIndex()
     assertEquals(1, scenario.sync().waiting)
     scenario.removeFromPhone(b)
     scenario.indexed[b.relativePath] = 12L
     scenario.cancelBeforeVerify = true
-    val failure = runCatching { scenario.sync(SyncMode.RESTORE, setOf(b.id)) }.exceptionOrNull()
+    val failure = runCatching { scenario.sync(SyncMode.RESTORE, ids) }.exceptionOrNull()
     assertTrue(failure is CancellationException)
+    assertEquals(listOf(b), store().read(current).additions.map { it.source })
     assertEquals(first, store().recentImports.first())
+
+    if (interruptDaily) {
+      scenario.desktop.add(words(a))
+      assertTrue(runCatching { scenario.sync() }.exceptionOrNull() is CancellationException)
+      val interrupted = store().read(current)
+      assertEquals(SyncMode.DAILY, interrupted.checkpoint?.mode)
+      assertEquals(listOf(b, words(a)), interrupted.additions.map { it.source })
+      assertEquals(first, store().recentImports.first())
+    }
 
     scenario.cancelBeforeVerify = false
     assertEquals(0, scenario.sync().downloads)

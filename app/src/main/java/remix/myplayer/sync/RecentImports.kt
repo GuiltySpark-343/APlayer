@@ -22,6 +22,15 @@ internal data class ImportReceipt(
   val origins: Map<String, Long> = emptyMap(),
   val pending: Set<String> = emptySet()
 ) {
+  // A restored download can reuse both the path and hash of a removed, unindexed file.
+  // A later DAILY retry overwrites the restore checkpoint. Retire this origin now, but
+  // keep the visible tracks and batch until verification succeeds.
+  fun withoutOrigin(entry: ImportEntry): ImportReceipt {
+    val key = entry.originKey()
+    if (key !in origins && key !in pending) return this
+    return copy(origins = origins - key, pending = pending - key)
+  }
+
   fun updated(
     candidates: Map<String, ImportedSong?>,
     visible: Set<ImportedSong>,
@@ -33,7 +42,7 @@ internal data class ImportReceipt(
       // Interrupted additions also include fresh restores to previously indexed paths.
       // Only items still pending at the last successful update can belong to an older batch.
       beforeTransfer.interrupted -> {
-        // A removed pending file may have been explicitly restored at the same target.
+        // Also handle checkpoints saved before restore publication retired the old origin.
         val restored = beforeTransfer.checkpoint?.restoreIds.orEmpty()
         beforeTransfer.additions.mapNotNullTo(hashSetOf()) { entry ->
           entry.originKey().takeIf { it in pending && entry.source.id !in restored }
