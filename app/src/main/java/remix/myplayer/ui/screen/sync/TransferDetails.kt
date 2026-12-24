@@ -37,6 +37,7 @@ import remix.myplayer.sync.SyncFile
 import remix.myplayer.sync.SyncPlan
 import remix.myplayer.sync.SyncUi
 import remix.myplayer.sync.Transfer
+import remix.myplayer.ui.theme.SheetStatusBar
 
 @Composable
 private fun SheetFrame(
@@ -49,6 +50,7 @@ private fun SheetFrame(
     onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor = MaterialTheme.colorScheme.surface
   ) {
+    SheetStatusBar()
     Column(Modifier.fillMaxHeight(0.85f).padding(horizontal = 20.dp)) {
       Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Heading(title) }

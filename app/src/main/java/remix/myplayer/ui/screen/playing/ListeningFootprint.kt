@@ -41,26 +41,20 @@ import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.annualReportRoute
 import remix.myplayer.ui.nav.navigateFromPlayer
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.SheetStatusBar
 import remix.myplayer.util.yearDirectory
 import remix.myplayer.viewmodel.libraryViewModel
 import remix.myplayer.viewmodel.settingViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ListeningFootprint(
   song: Song,
   dismiss: () -> Unit
 ) {
-  val theme = LocalTheme.current
   val nav = LocalNavController.current
   val folders by libraryViewModel.folders.collectAsStateWithLifecycle()
   val events = settingViewModel.playEventRepository
-  ModalBottomSheet(
-    onDismissRequest = dismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor = theme.surface,
-    contentColor = theme.textPrimary
-  ) {
+  FootprintSheet(dismiss) {
     FootprintContent(song, folders, events::listeningFootprint,
       onFolder = { folder ->
         dismiss()
@@ -71,6 +65,21 @@ internal fun ListeningFootprint(
         nav.navigateFromPlayer { navigate(annualReportRoute(year)) }
       }
     )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun FootprintSheet(dismiss: () -> Unit, content: @Composable () -> Unit) {
+  val theme = LocalTheme.current
+  ModalBottomSheet(
+    onDismissRequest = dismiss,
+    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    containerColor = theme.surface,
+    contentColor = theme.textPrimary
+  ) {
+    SheetStatusBar()
+    content()
   }
 }
 

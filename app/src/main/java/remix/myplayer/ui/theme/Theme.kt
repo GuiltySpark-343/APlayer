@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
 @Composable
@@ -81,6 +82,17 @@ fun APlayerTheme(content: @Composable () -> Unit) {
   }
 
   MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+}
+
+/** Material sheets own a separate window whose default icon tone follows the system. */
+@Composable
+internal fun SheetStatusBar() {
+  val view = LocalView.current
+  val darkIcons = LocalTheme.current.barBackground.readableForeground() == Color.Black
+  SideEffect {
+    val dialog = (view.parent as? DialogWindowProvider) ?: return@SideEffect
+    WindowCompat.getInsetsController(dialog.window, view).isAppearanceLightStatusBars = darkIcons
+  }
 }
 
 /** Also paint behind gesture navigation where the system ignores navigationBarColor. */

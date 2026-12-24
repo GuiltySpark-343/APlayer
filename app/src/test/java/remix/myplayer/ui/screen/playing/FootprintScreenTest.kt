@@ -1,5 +1,7 @@
 package remix.myplayer.ui.screen.playing
 
+import android.view.Window
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.material3.Text
@@ -7,23 +9,29 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.core.view.WindowCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import remix.myplayer.ReportTest
 import remix.myplayer.data.db.room.dao.ListeningYear
 import remix.myplayer.data.model.audio.Folder
 import remix.myplayer.data.model.audio.Song
+import remix.myplayer.data.prefs.ThemePrefs
+import remix.myplayer.sync.SyncUi
 import remix.myplayer.ui.nav.DetailScreenRoute
 import remix.myplayer.ui.nav.PlayerReturnEffect
 import remix.myplayer.ui.nav.RouteAnnualReport
@@ -32,6 +40,8 @@ import remix.myplayer.ui.nav.annualReportRoute
 import remix.myplayer.ui.nav.detailDestination
 import remix.myplayer.ui.nav.navigateFromPlayer
 import remix.myplayer.ui.screen.detail.detailTitle
+import remix.myplayer.ui.screen.sync.AddedSheet
+import remix.myplayer.ui.theme.APlayerTheme
 import remix.myplayer.ui.theme.AppTheme
 import remix.myplayer.ui.theme.Appearance
 import remix.myplayer.ui.theme.LocalTheme
@@ -41,11 +51,84 @@ import remix.myplayer.viewmodel.PlayingScreenValue
 
 @Config(qualifiers = "zh-rCN-w360dp-h640dp")
 class FootprintScreenTest : ReportTest() {
-  @get:Rule val compose = createComposeRule()
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val path = "/storage/volume/Music/2019 加油/EP"
   private val folder = Folder("EP", 2, path)
   private val local = Song.Local(7, "track", "Track", "EP", 4, "Artist", 17, 200_000,
     "$path/track.mp3", 110, "2014", null, null, 0)
+
+  @Test fun footprintWindowUsesTheAppBarContrastWithoutChangingTheHost() = checkSheet(footprint = true)
+
+  @Test fun syncWindowUsesTheAppBarContrastWithoutChangingTheHost() = checkSheet(footprint = false)
+
+  private fun checkSheet(footprint: Boolean) {
+    val mode = mutableStateOf(ThemePrefs.DARK)
+    fun Window.icons() = WindowCompat.getInsetsController(this, decorView)
+    val host = compose.activity.window.icons()
+    host.isAppearanceLightStatusBars = true
+    compose.setContent {
+      CompositionLocalProvider(LocalTheme provides AppTheme(
+        theme = mode.value, appearance = Appearance(skin = Skin.MEMO)
+      )) {
+        if (footprint) FootprintSheet({}) { Text("history") } else AddedSheet(SyncUi(), {}, {})
+      }
+    }
+    for (light in listOf(false, true, false)) {
+      compose.runOnIdle { mode.value = if (light) ThemePrefs.LIGHT else ThemePrefs.DARK }
+      compose.runOnIdle {
+        val window = requireNotNull(ShadowDialog.getLatestDialog().window)
+        assertEquals(light, window.icons().isAppearanceLightStatusBars)
+        assertEquals(true, host.isAppearanceLightStatusBars)
+      }
+    }
+  }
+
+  @Config(qualifiers = "zh-rCN-w360dp-h760dp-xhdpi")
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Test fun yearsLoadedDuringSheetOpeningRemainReachableAfterItSettles() {
+    val loading = mutableStateOf<CompletableDeferred<List<ListeningYear>>?>(null)
+    compose.setContent {
+      CompositionLocalProvider(LocalTheme provides AppTheme(
+        theme = ThemePrefs.DARK, appearance = Appearance(skin = Skin.MEMO)
+      )) {
+        APlayerTheme {
+          loading.value?.let { years ->
+            FootprintSheet({}) {
+              FootprintContent(local, listOf(folder), { years.await() }, {}, {})
+            }
+          }
+        }
+      }
+    }
+    // Complete once during the entrance animation, then after the reopened sheet settles.
+    for (delay in listOf(96L, 1000L)) {
+      val years = CompletableDeferred<List<ListeningYear>>()
+      compose.mainClock.autoAdvance = false
+      compose.runOnIdle { loading.value = years }
+      compose.mainClock.advanceTimeBy(delay)
+      compose.runOnIdle {
+        years.complete(listOf(2025, 2023, 2021).map { ListeningYear(it, 5, 4, 1) })
+      }
+      compose.mainClock.autoAdvance = true
+      compose.onNodeWithText("2021").assertIsDisplayed()
+      compose.runOnIdle { loading.value = null }
+      compose.waitForIdle()
+    }
+  }
+
+  @Test @Config(qualifiers = "zh-rCN-w320dp-h480dp")
+  fun shortSheetsCanStillScrollToTheLastYearAfterLoading() {
+    val years = CompletableDeferred<List<ListeningYear>>()
+    compose.setContent {
+      ProvideAppFontScale(1.5f) {
+        FootprintSheet({}) {
+          FootprintContent(local, listOf(folder), { years.await() }, {}, {})
+        }
+      }
+    }
+    compose.runOnIdle { years.complete((2025 downTo 2019).map { ListeningYear(it, 5, 4, 1) }) }
+    compose.onNodeWithText("2019").performScrollTo().assertIsDisplayed()
+  }
 
   @Test fun allThreePlayerActionsStayAvailable() {
     val events = mutableListOf<String>()
