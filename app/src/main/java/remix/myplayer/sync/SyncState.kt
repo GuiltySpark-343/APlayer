@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 data class SyncConnection(val computer: Computer? = null, val tree: String? = null)
@@ -42,8 +43,14 @@ internal class SyncState(context: Context, private val box: SecretBox = DeviceBo
     return AtomicFile(File(folder, "imports-$key.json"))
   }
 
-  private fun AtomicFile.readReceipts(): Map<String, Set<ImportedSong>> = try {
-    json.decodeFromString(readFully().decodeToString())
+  private fun AtomicFile.readReceipts(): Map<String, ImportReceipt> = try {
+    val contents = readFully().decodeToString()
+    try {
+      json.decodeFromString<Map<String, ImportReceipt>>(contents)
+    } catch (_: SerializationException) {
+      // Earlier snapshots held only visible tracks per tree.
+      json.decodeFromString<Map<String, Set<ImportedSong>>>(contents).mapValues { ImportReceipt(it.value) }
+    }
   } catch (_: Exception) {
     emptyMap()
   }
@@ -57,19 +64,20 @@ internal class SyncState(context: Context, private val box: SecretBox = DeviceBo
       return emptySet()
     }
     val tree = saved.tree ?: return emptySet()
-    return saved.secured?.receipts()?.readReceipts()?.get(tree).orEmpty()
+    return saved.secured?.receipts()?.readReceipts()?.get(tree)?.tracks.orEmpty()
   }
 
   @Synchronized
-  fun rememberImports(connection: SyncConnection, tracks: Set<ImportedSong>) {
+  fun rememberImports(connection: SyncConnection, update: (ImportReceipt) -> ImportReceipt) {
     val file = connection.computer?.receipts() ?: return
     val tree = connection.tree ?: return
-    if (tracks.isEmpty()) return
-    val previous = file.readReceipts()
-    if (previous[tree] == tracks) return
+    val receipts = file.readReceipts()
+    val previous = receipts[tree] ?: ImportReceipt()
+    val next = update(previous)
+    if (previous == next) return
     try {
-      persist(file, json.encodeToString(previous + (tree to tracks)))
-      importsVersion.value++
+      persist(file, json.encodeToString(receipts + (tree to next)))
+      if (previous.tracks != next.tracks) importsVersion.value++
     } catch (_: IOException) {
       // An unavailable display cache must not turn a completed sync into a retry.
     }

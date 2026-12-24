@@ -226,7 +226,7 @@ internal class SyncController @Inject constructor(
     } finally {
       settings.syncMedia.notifyChanged()
     }
-    val visible = storage.visibleImports(state.value.connection, history, songs::allSongs)
+    val visible = storage.visibleImports(state.value.connection, history, library = songs::allSongs)
     state.update {
       it.copy(history = history, songs = visible, preview = null,
         result = it.result?.copy(waiting = history.indexing.size, additions = history.additions))
@@ -238,7 +238,9 @@ internal class SyncController @Inject constructor(
   ) {
     try {
       val result = engine.transfer(inspection, mode, ids)
-      val visible = storage.visibleImports(state.value.connection, state.value.history, songs::allSongs)
+      val visible = storage.visibleImports(
+        state.value.connection, state.value.history, inspection.history, songs::allSongs
+      )
       state.update { it.copy(result = result, songs = visible, preview = null, error = null) }
     } catch (e: Exception) {
       if (inspection.history != state.value.history || (e is SyncProblem && e.reason == "check_again")) {

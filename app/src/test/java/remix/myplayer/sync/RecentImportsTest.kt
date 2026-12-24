@@ -1,7 +1,10 @@
 package remix.myplayer.sync
 
 import android.util.AtomicFile
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CancellationException
@@ -12,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,10 +48,12 @@ class RecentImportsTest : SyncAndroidTest() {
   private val current = SyncConnection(computer, "content://example/music")
   private val a = music("2019/a.mp3")
   private val b = music("2024/b.mp3")
+  private val c = music("2025/c.mp3")
   private val one = entry(a, 11)
   private val two = entry(b, 12)
   private val first = setOf(ImportedSong(11, "/music/2019/a.mp3", 16))
   private val second = setOf(ImportedSong(12, "/music/2024/b.mp3", 16))
+  private val third = setOf(ImportedSong(13, "/music/2025/c.mp3", 16))
   private val library = listOf(song(11, "/music/2019/a.mp3"), song(12, "/music/2024/b.mp3"))
 
   private fun store() = SyncState(context, box)
@@ -67,7 +73,7 @@ class RecentImportsTest : SyncAndroidTest() {
     assertEquals(first, store().recentImports.first())
     assertEquals(library, store.visibleImports(current, completed(one, two)) { library })
     assertEquals(first + second, store().recentImports.first())
-    store.visibleImports(current, completed(two)) { library }
+    store.visibleImports(current, completed(two), beforeTransfer = completed(one, two)) { library }
     assertEquals(second, store().recentImports.first())
     assertFalse(context.noBackupFilesDir.walk().any { it.isFile && it.readText().contains(computer.token) })
     assertTrue(context.databaseList().isEmpty())
@@ -118,6 +124,163 @@ class RecentImportsTest : SyncAndroidTest() {
     store.visibleImports(current, completed(two)) { listOf(song(12, "/music/2024/b.mp3", 15)) }
     store.visibleImports(current, completed(two)) { listOf(song(99, "/music/2024/b.mp3")) }
     assertEquals(first, store().recentImports.first())
+  }
+
+  /** Real plans, transfer checkpoints, history and index retries. Only the two endpoints are synthetic. */
+  private inner class DelayedIndex {
+    val desktop = mutableListOf(a, b)
+    var cancelBeforeVerify = false
+    val indexed = mutableMapOf(a.relativePath to 11L)
+    private val localFiles = mutableListOf<SyncFile>()
+    private val server = object : RemoteLibrary {
+      override suspend fun status() = remix.myplayer.sync.status().copy(libraryId = computer.libraryId)
+      override suspend fun manifest(version: String) = Manifest(computer.libraryId, version, true, desktop.toList())
+      override suspend fun download(file: SyncFile, version: String, output: OutputStream, progress: (Long) -> Unit) {
+        output.write(ByteArray(file.size.toInt()))
+        progress(file.size)
+      }
+      override suspend fun approve(version: String, files: List<Proposal>): Receipt = error("no uploads")
+      override suspend fun upload(batch: String, slot: Int, source: InputStream, item: Proposal,
+                                  progress: (Long) -> Unit): Receipt = error("no uploads")
+      override suspend fun cancel(batch: String) = error("no uploads")
+    }
+    private val phone = object : PhoneLibrary {
+      override suspend fun scan(progress: (Int) -> Unit) = local(*localFiles.toTypedArray())
+      override fun open(file: SyncFile): InputStream = error("no uploads")
+      override suspend fun save(file: SyncFile, path: String, beforePublish: (Published) -> Unit,
+                                copy: suspend (OutputStream) -> Unit): Published {
+        copy(ByteArrayOutputStream())
+        val target = Published(path, "content://example/$path", absolutePath = "/music/$path")
+        beforePublish(target)
+        localFiles.add(file.copy(relativePath = path))
+        return target
+      }
+      override suspend fun index(file: Published) = file.copy(mediaId = indexed[file.path])
+    }
+
+    init {
+      store().remember(current)
+    }
+
+    private fun engine(storage: SyncState) = SyncEngine(
+      server, phone, { storage.read(current) }, { storage.write(current, it) },
+      SyncScope(computer.libraryId, computer.deviceId, current.tree!!),
+      progress = { if (cancelBeforeVerify && it.phase == SyncPhase.VERIFY) throw CancellationException("stop") }
+    )
+
+    private fun songs() = indexed.map { (path, id) -> song(id, "/music/$path") }
+
+    suspend fun sync(): SyncResult {
+      val storage = store()
+      val engine = engine(storage)
+      val inspection = engine.inspect()
+      val mode = if (inspection.plan.initial) SyncMode.RECEIVE else SyncMode.DAILY
+      val result = engine.transfer(inspection, mode)
+      storage.visibleImports(current, storage.read(current), inspection.history, ::songs)
+      return result
+    }
+
+    suspend fun refresh() {
+      val storage = store()
+      storage.visibleImports(current, engine(storage).refreshIndex(), library = ::songs)
+    }
+  }
+
+  @Test fun zeroDownloadDailyRunCompletesThePreviousBatchJustLikeAnOfflineRetry() = runBlocking {
+    val scenario = DelayedIndex()
+    assertEquals(1, scenario.sync().waiting)
+    assertEquals(first, store().recentImports.first())
+    scenario.indexed[b.relativePath] = 12L
+    val next = scenario.sync()
+    assertEquals(0, next.downloads)
+    assertEquals(listOf(b), next.additions.map { it.source })
+    assertEquals(first + second, store().recentImports.first())
+  }
+
+  @Test fun aFreshDownloadDoesNotIncludeAnOlderTrackThatWasIndexedInTheSameRun() = runBlocking {
+    val scenario = DelayedIndex()
+    scenario.sync()
+    scenario.desktop.add(c)
+    scenario.indexed[b.relativePath] = 12L
+    scenario.indexed[c.relativePath] = 13L
+    val next = scenario.sync()
+    assertEquals(1, next.downloads)
+    assertEquals(listOf(b, c), next.additions.map { it.source })
+    assertEquals(third, store().recentImports.first())
+  }
+
+  @Test fun waitingForANewerDownloadLetsEarlierMusicFinishUntilTheNewSongIsVisible() = runBlocking {
+    val scenario = DelayedIndex()
+    scenario.sync()
+    scenario.desktop.add(c)
+    scenario.indexed[b.relativePath] = 12L
+    assertEquals(1, scenario.sync().waiting)
+    assertEquals(first + second, store().recentImports.first())
+    scenario.refresh()
+    assertEquals(first + second, store().recentImports.first())
+    scenario.indexed[c.relativePath] = 13L
+    scenario.refresh()
+    assertEquals(third, store().recentImports.first())
+  }
+
+  @Test fun aLateOlderSongNeverReplacesANewerVisibleBatchEvenAfterRestart() = runBlocking {
+    val scenario = DelayedIndex()
+    scenario.sync()
+    scenario.desktop.add(c)
+    scenario.indexed[c.relativePath] = 13L
+    assertEquals(1, scenario.sync().waiting)
+    assertEquals(third, store().recentImports.first())
+    scenario.indexed[b.relativePath] = 12L
+    assertEquals(0, scenario.sync().downloads)
+    assertEquals(third, store().recentImports.first())
+  }
+
+  @Test fun initiallyInvisibleBatchesRetainTheirOrderAcrossDailyAndOfflineIndexing() = runBlocking {
+    val scenario = DelayedIndex()
+    scenario.indexed.clear()
+    assertEquals(2, scenario.sync().waiting)
+    assertTrue(store().recentImports.first().isEmpty())
+    scenario.desktop.add(c)
+    assertEquals(3, scenario.sync().waiting)
+    scenario.indexed[b.relativePath] = 12L
+    scenario.refresh()
+    assertEquals(second, store().recentImports.first())
+    scenario.indexed[c.relativePath] = 13L
+    scenario.refresh()
+    assertEquals(third, store().recentImports.first())
+    scenario.indexed[a.relativePath] = 11L
+    scenario.sync()
+    assertEquals(third, store().recentImports.first())
+  }
+
+  @Test fun aCancelledRunCannotExposeItsNewTrackButARetryKeepsItSeparateFromOlderPendingMusic() = runBlocking {
+    val scenario = DelayedIndex()
+    scenario.sync()
+    scenario.desktop.add(c)
+    scenario.indexed[c.relativePath] = 13L
+    scenario.cancelBeforeVerify = true
+    assertTrue(runCatching { scenario.sync() }.exceptionOrNull() is CancellationException)
+    assertTrue(store().read(current).interrupted)
+    assertEquals(first, store().recentImports.first())
+    scenario.indexed[b.relativePath] = 12L
+    scenario.refresh()
+    assertEquals(first, store().recentImports.first())
+    scenario.cancelBeforeVerify = false
+    assertEquals(0, scenario.sync().downloads)
+    assertEquals(third, store().recentImports.first())
+  }
+
+  @Test fun anEarlierTrackOnlyReceiptRemainsReadableUntilARealNewBatchArrives() = runBlocking {
+    val store = store()
+    store.remember(current)
+    store.visibleImports(current, completed(one)) { library }
+    val file = context.noBackupFilesDir.walk().single { it.name.startsWith("imports-") }
+    file.writeText(Json.encodeToString(mapOf(current.tree!! to first)))
+    assertEquals(first, store().recentImports.first())
+    store.visibleImports(current, completed()) { library }
+    assertEquals(first, store().recentImports.first())
+    store.visibleImports(current, completed(two), beforeTransfer = completed(one)) { library }
+    assertEquals(second, store().recentImports.first())
   }
 
   @Test fun anOpenLibraryObservesNewMusicTreeSwitchAndUnpairWithoutRelaunch() = runBlocking {
