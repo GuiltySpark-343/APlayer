@@ -1,9 +1,15 @@
 package remix.myplayer.ui.theme
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -22,7 +28,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import remix.myplayer.ReportTest
+import remix.myplayer.data.model.audio.Song
 import remix.myplayer.data.prefs.SettingPrefs
 import remix.myplayer.data.prefs.ThemePrefs
 import remix.myplayer.ui.nav.LocalNavController
@@ -32,6 +40,8 @@ import remix.myplayer.ui.screen.home.LibraryTitle
 import remix.myplayer.ui.screen.setting.AppearanceScreen
 import remix.myplayer.ui.screen.setting.SettingScreen
 import remix.myplayer.ui.widget.app.MiniPlayerControls
+import remix.myplayer.ui.widget.library.ModeHeader
+import remix.myplayer.ui.widget.library.SongListHeader
 
 @Config(qualifiers = "en")
 class AppearanceScreenTest : ReportTest() {
@@ -40,6 +50,46 @@ class AppearanceScreenTest : ReportTest() {
   private fun controller(): ThemeController {
     val context = RuntimeEnvironment.getApplication()
     return ThemeControllerImpl(ThemePrefs(context, SettingPrefs(context)))
+  }
+
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Test fun shuffleAndSelectedLayoutIconsAreVisibleWhenCustomColorsMatchThePage() {
+    val settings = controller()
+    lateinit var view: View
+    compose.setContent {
+      view = LocalView.current
+      CompositionLocalProvider(LocalTheme provides settings.appTheme) {
+        Column {
+          SongListHeader(listOf(Song.EMPTY_SONG))
+          ModeHeader(grid = settings.appTheme.isLight, onClick = {})
+        }
+      }
+    }
+    val hidden = mutableListOf<String>()
+    for (color in listOf(Color.White, Color.Black)) {
+      compose.runOnIdle {
+        settings.black = true
+        settings.dark = if (color == Color.White) ThemePrefs.ALWAYS_OFF else ThemePrefs.ALWAYS_ON
+        settings.setSecondary(color)
+      }
+      val image = compose.runOnIdle {
+        Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+      }
+      val mode = if (color == Color.White) "ModeGrid" else "ModeList"
+      for (icon in listOf("ListHeaderIcon", mode)) {
+        val bounds = compose.onNodeWithContentDescription(icon, useUnmergedTree = true)
+          .fetchSemanticsNode().boundsInRoot
+        var visiblePixels = 0
+        for (y in bounds.top.toInt() until bounds.bottom.toInt()) {
+          for (x in bounds.left.toInt() until bounds.right.toInt()) {
+            if (contrastRatio(Color(image.getPixel(x, y)), color) >= 3.0) visiblePixels++
+          }
+        }
+        if (visiblePixels < 10) hidden += "$icon hidden on $color"
+      }
+      image.recycle()
+    }
+    assertTrue(hidden.joinToString(), hidden.isEmpty())
   }
 
   @Test fun narrowSyncEntryRetainsAnAccessibleActionAtLargeTextSize() {

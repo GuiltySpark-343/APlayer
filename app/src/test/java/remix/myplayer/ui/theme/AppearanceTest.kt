@@ -110,11 +110,38 @@ class AppearanceTest : ReportTest() {
     }
   }
 
+  @Test fun classicSelectionsStayDistinctWhenTheUserColorMatchesTheBackground() {
+    val storage = prefs()
+    val controller = ThemeControllerImpl(storage)
+    val indistinct = mutableListOf<String>()
+    for ((mode, colors) in listOf(
+      ThemePrefs.LIGHT to listOf(Color.White, Color(0xfffdfdfd)),
+      ThemePrefs.DARK to listOf(Color(0xff242428), Color(0xff26262a)),
+      ThemePrefs.BLACK to listOf(Color.Black, Color(0xff020202))
+    )) {
+      controller.dark = if (mode == ThemePrefs.LIGHT) ThemePrefs.ALWAYS_OFF else ThemePrefs.ALWAYS_ON
+      controller.black = mode == ThemePrefs.BLACK
+      for (chosen in colors) {
+        controller.setSecondary(chosen)
+        val theme = ThemeControllerImpl(prefs()).appTheme
+        assertEquals(mode, theme.theme)
+        assertEquals(chosen, theme.secondary)
+        assertEquals(chosen.toArgb(), storage.secondaryColor)
+        val selected = theme.select.compositeOver(theme.libraryBackground)
+        val contrast = contrastRatio(selected, theme.mainBackground)
+        if (contrast < 1.25) indistinct += "$mode with $chosen has contrast $contrast"
+        for (color in listOf(theme.textPrimary, theme.textSecondary, theme.highlight)) {
+          assertTrue(contrastRatio(color, selected) >= 4.5)
+          assertTrue(contrastRatio(color, theme.mainBackground) >= 4.5)
+        }
+      }
+    }
+    assertTrue(indistinct.joinToString(), indistinct.isEmpty())
+  }
+
   @Test fun titleCaptionLabelsAndButtonsReadAgainstTheirActualSurfaces() {
     fun check(fg: Color, bg: Color, skin: Skin) {
-      val high = maxOf(fg.luminance(), bg.luminance())
-      val low = minOf(fg.luminance(), bg.luminance())
-      val ratio = (high + 0.05) / (low + 0.05)
+      val ratio = contrastRatio(fg, bg)
       assertTrue("$skin foreground $fg on $bg contrast $ratio", ratio >= 4.5)
     }
     val controller = ThemeControllerImpl(prefs())
@@ -198,4 +225,10 @@ class AppearanceTest : ReportTest() {
     assertTrue(ThemeControllerImpl(prefs()).appTheme.isDark)
     assertEquals(ThemePrefs.ALWAYS_OFF, storage.darkTheme)
   }
+}
+
+internal fun contrastRatio(a: Color, b: Color): Double {
+  val high = maxOf(a.luminance(), b.luminance())
+  val low = minOf(a.luminance(), b.luminance())
+  return (high + 0.05) / (low + 0.05)
 }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -46,7 +47,13 @@ data class AppTheme(
   val dialogBackground = surface
   val accent = if (isClassic) classicSecondary else palette.accent
   val onAccent = accent.readableForeground()
-  val selection = lerp(mainBackground, accent, if (isLight) 0.10f else 0.12f)
+  val selection = if (isClassic) {
+    // The original selection overlay stays visible even if a custom accent matches the page.
+    val overlay = if (isLight) Color(0x1f000000) else Color(0x33ffffff)
+    overlay.compositeOver(mainBackground)
+  } else {
+    lerp(mainBackground, accent, if (isLight) 0.10f else 0.12f)
+  }
 
   // Constrain foreground colors against the least favorable surface, including selected rows.
   private val backgrounds = listOf(mainBackground, surface, libraryBackground, selection)
