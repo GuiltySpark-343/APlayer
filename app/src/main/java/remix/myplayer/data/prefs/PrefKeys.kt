@@ -206,6 +206,9 @@ object PrefKeys {
     /** 播放统计（年度报告）开关 */
     const val PLAY_EVENT_ENABLED = "play_event_enabled"
 
+    /** 已检查旧库是否漏装预设标签，之后保留主动删除的结果。 */
+    const val TAG_PRESETS_CHECKED = "tag_presets_checked"
+
     /** 版本号 */
     const val VERSION = "version"
 

@@ -59,7 +59,15 @@ class PlayEventRepoImpl @Inject constructor(
   override suspend fun importEvents(events: List<PlayEvent>): Int {
     var imported = 0
     events.forEach { event ->
-      if (playEventDao.insertIgnore(event) != -1L) {
+      // 入口净化：旧版导出的数据里 completed 是按旧规则（含"拖回开头"）写死的，
+      // 直接导进来会重新污染完整率，并破坏「完整 ⊆ 有效」的不变量。
+      // 同时把 playScore 归一到 listenRatio（录制器就是这么写的），保证榜单口径一致。
+      val sanitized = event.copy(
+        completed = event.completed &&
+          event.listenRatio >= PlayEventMetrics.COMPLETE_NATURAL_MIN_RATIO,
+        playScore = event.listenRatio
+      )
+      if (playEventDao.insertIgnore(sanitized) != -1L) {
         imported++
       }
     }
@@ -82,13 +90,10 @@ class PlayEventRepoImpl @Inject constructor(
     return AnnualReport(
       year = year,
       plays = playEventDao.countByYear(year),
-      validPlays = playEventDao.countValidPlays(
-        year, PlayEventMetrics.PLAY_THRESHOLD, PlayEventMetrics.MIN_VALID_LISTENED_MS
-      ),
+      validPlays = playEventDao.countValidPlays(year),
       completedPlays = playEventDao.countCompleted(year),
       listenScore = playEventDao.sumPlayScore(year),
       listenMs = playEventDao.sumListenMs(year),
-      listenedDays = playEventDao.countListenDays(year),
       distinctSongs = playEventDao.countDistinctSongs(year),
       distinctArtists = playEventDao.countDistinctArtists(year),
       distinctAlbums = playEventDao.countDistinctAlbums(year),
@@ -96,7 +101,7 @@ class PlayEventRepoImpl @Inject constructor(
       addedSongs = countLibraryAdded(yearStart, yearEnd),
       trackingStartAt = trackingStartAt,
       coverageComplete = trackingStartAt == null || trackingStartAt <= yearStart,
-      skippedPlays = playEventDao.countSkipped(year, PlayEventMetrics.PLAY_THRESHOLD),
+      skippedPlays = playEventDao.countSkipped(year),
       firstPlay = playEventDao.firstEvent(year)?.toMoment(),
       lastPlay = playEventDao.lastEvent(year)?.toMoment(),
       topSongs = playEventDao.topSongs(year, TOP_LIMIT),
@@ -110,7 +115,7 @@ class PlayEventRepoImpl @Inject constructor(
       loopTop = playEventDao.loopRanking(year, TOP_LIMIT),
       genreBreakdown = playEventDao.genreBreakdown(year, TOP_LIMIT),
       lateNightTopSongs = playEventDao.lateNightTopSongs(year, TOP_LIMIT),
-      skipTop = playEventDao.skipRanking(year, TOP_LIMIT, PlayEventMetrics.PLAY_THRESHOLD),
+      skipTop = playEventDao.skipRanking(year, TOP_LIMIT),
       genreByQuarter = playEventDao.genreByQuarter(year)
     )
   }

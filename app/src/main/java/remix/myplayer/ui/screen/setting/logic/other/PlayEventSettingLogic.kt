@@ -1,11 +1,9 @@
 package remix.myplayer.ui.screen.setting.logic.other
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
 import remix.myplayer.R
-import remix.myplayer.ui.dialog.NormalDialog
+import remix.myplayer.ui.dialog.ClearPlayStatsDialog
 import remix.myplayer.ui.dialog.rememberDialogState
 import remix.myplayer.ui.screen.setting.Preference
 import remix.myplayer.ui.screen.setting.SwitchPreference
@@ -17,7 +15,6 @@ import remix.myplayer.viewmodel.settingViewModel
 @Composable
 fun PlayEventSettingLogic() {
   val settingVM = settingViewModel
-  val scope = rememberCoroutineScope()
   val clearState = rememberDialogState()
 
   SwitchPreference(
@@ -34,14 +31,5 @@ fun PlayEventSettingLogic() {
     title = stringResource(R.string.clear_play_stats)
   )
 
-  NormalDialog(
-    dialogState = clearState,
-    titleRes = R.string.confirm_clear_play_stats,
-    onPositive = {
-      scope.launch {
-        settingVM.clearPlayEvents()
-        clearState.dismiss()
-      }
-    }
-  )
+  ClearPlayStatsDialog(clearState, settingVM::clearPlayEvents)
 }

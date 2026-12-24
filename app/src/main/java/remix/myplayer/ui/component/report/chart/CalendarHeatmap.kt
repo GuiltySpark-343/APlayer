@@ -31,8 +31,6 @@ import remix.myplayer.ui.component.report.reportTween
 import remix.myplayer.ui.theme.report.LocalReportTokens
 import remix.myplayer.ui.widget.common.TextSecondary
 
-private val DAYS_IN_MONTH = intArrayOf(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
-
 /** 色阶 5 档：无数据最浅，超过 75% 峰值最深。 */
 private fun levelAlpha(ms: Long, maxMs: Long): Float = when {
   ms <= 0L -> 0.08f
@@ -56,6 +54,7 @@ private fun levelAlpha(ms: Long, maxMs: Long): Float = when {
 fun CalendarHeatmap(
   title: String,
   days: List<DayCount>,
+  daysInMonth: List<Int>,
   modifier: Modifier = Modifier,
   monthLabelWidth: Dp = 28.dp,
   height: Dp = 190.dp
@@ -105,7 +104,7 @@ fun CalendarHeatmap(
       for (month in 1..12) {
         val rowReveal = ((progress * 12f) - (month - 1)).coerceIn(0f, 1f)
         if (rowReveal <= 0f) continue
-        for (day in 1..DAYS_IN_MONTH[month - 1]) {
+        for (day in 1..daysInMonth[month - 1]) {
           val ms = byDay[month to day] ?: 0L
           val left = labelWidth + (day - 1) * rowPitch
           val cellTop = top + (month - 1) * rowPitch

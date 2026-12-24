@@ -36,21 +36,21 @@ ReportScreen（页面）
 
 ## 4. 功能清单
 
-> 口径若无特别说明，均基于“有效播放事件”（`eventType='playback'` 且已通过 10% 阈值）。
+> 除非另有说明，统计包含所选年份所有已保存的 `eventType='playback'` 记录。有效播放和跳过按 5.1.3 单独判定。
 
 | # | 功能 | 口径 / 算法 | 数据来源 | 需新增数据层能力 | 呈现 | 优先级 |
 |---|---|---|---|---|---|---|
 | R1 | 年份选择 | `availableYears` | 已有 | 无 | 顶部切换 | **P0** |
 | R2 | 核心数字卡片 | 次数 / 积分 / 完整 / 时长 / 天数 / 去重歌曲·歌手·专辑 | 已有 | 无 | 卡片组 | **P0** |
 | R3 | 时段分布 | 按 `hour` 分组次数 | `hourDistribution`（**已算未展示**） | 无 | 柱状/极坐标 | **P0** |
-| R4 | ~~新增歌曲~~ | 已移除：`song_added` 是“首次播放时补登记”的，库里原有的歌会被全部算成新增，数字没有意义 | — | — | — | 已取消 |
-| R5 | TOP 歌曲/歌手/专辑 | **按播放次数（`COUNT(*)`）降序**，同次数按 Σ`listenedMs` | 已有 | 无 | 榜单 | **P0** |
+| R4 | 新增歌曲 | 按曲库的入库时间统计，排除非音乐音频 | MediaStore | `countLibraryAdded` | 数字 | **P0** |
+| R5 | TOP 歌曲/歌手/专辑 | 按 `SUM(playScore)` 降序，同分按实听总时长排序 | 已有 | 无 | 榜单 | **P0** |
 | R6 | 来源占比 | 按 `source` 分组，**中文文案** | `sourceBreakdown` | 无（文案映射） | 列表/环形图 | **P0** |
-| R7 | 跳过 / 完整率 | 跳过=手动切歌（`endReason ∈ {SKIP_TO_NEXT,SKIP_TO_PREVIOUS}`）且 `listenRatio < 0.25`（原 0.05，已按 5.1.3 收敛）；完整=`completed` | 需新增 `endReason` 计数 | `countSkipped(year)` + `skipRanking(year, limit)` | 榜单（跳过排行）/进度 | **P0** |
+| R7 | 跳过 / 完整率 | 跳过为未达有效播放标准的手动切歌，完整率为 `completed` 次数除以总播放次数 | `play_events` | `countSkipped(year)` + `skipRanking(year, limit)` | 榜单（跳过排行）/进度 | **P0** |
 | R8 | 重复 vs 探索 | 重复度=有效事件/去重歌曲；探索度=首次收听/去重歌曲 | 已有字段可算 | 无 | 双指标 | **P0** |
 | R9 | 年度第一首 / 最后一首 | `MIN/MAX(startedAt)` 对应歌曲 | 需新增 | `firstAndLastEvent(year)` | 卡片 | **P0** |
 | R10 | 年度歌单一键生成 | 取 TOP N 或循环最多，写入本地歌单 | `topSongs` + `PlayListRepository` | 无（写歌单） | 按钮 | **P0** |
-| R11 | 日历热力图 | 按天聚合次数/时长 | 需新增 | `dailyDistribution(year)` | 热力图 | P1 |
+| R11 | 日历热力图 | 按年筛选后按月、日分组，组数即听歌天数。年历与海报均按年份处理闰日 | `play_events` | `dailyDistribution(year)` | 热力图 | P1 |
 | R12 | 连续听歌天数 / 最长连续 | 由“按天集合”推导连续段 | 同上 | `dailyDistribution(year)` | 数字 | P1 |
 | R13 | 深夜听歌 | `hour ∈ [0,6)` 的事件数/时长占比 + 深夜最常听 | `hourDistribution` + 新查询 | `lateNightTopSongs(year)` | 数字 + 列表 | P1 |
 | R14 | 单曲循环王 | 按 `canonicalId` 聚合 `loopCount>1` 的轮数 | 需新增 | `loopRanking(year, limit)` | 榜单 | P1 |
@@ -128,7 +128,7 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
 ```
 
 - `PlayEventMetrics.COMPLETE_LISTEN_RATIO = 0.9`（录制器直接引用，不再另立常量）
-- `PlayEventRecorder.NATURAL_END_MIN_RATIO = 0.8`
+- `PlayEventMetrics.COMPLETE_NATURAL_MIN_RATIO = 0.8`
 - 真值表 9 个场景全部符合预期：真播完/自动切歌（听满）仍为 `True`，
   拖回开头与「自然结束但只听了 3 成」变为 `False`，5 秒跳过与时长未知仍为 `False`。
 
@@ -159,31 +159,28 @@ completed = durationMs > 0 && (ratio ≥ 0.9 || (endReason == NATURAL_END && rat
   过滤后 54 首全部是音乐（Taylor Swift 专辑 40+ 首 + 游戏/动漫 OST 若干）。
   海报文案「其中 N 首是第一次遇见」随之为 300。
 
-> 注意别把三个阈值混为一谈：`EFFECTIVE_THRESHOLD = 0.1` 决定**事件是否落库**，
-> `PLAY_THRESHOLD = 0.25` 决定**有效播放/跳过**，`COMPLETE_LISTEN_RATIO = 0.9` 决定**是否算完整**；
-> **排行榜不用任何阈值**，只按 `SUM(playScore)` 排序、次数取 `COUNT(*)`。
+#### 5.1.3 有效播放与跳过
 
-#### 5.1.3 阈值收敛：一个 0.25 + 一个 0.9（2026-10-28 最终）
-
-早期并存过 4 个阈值（落库 0.1 / 跳过 0.05 / 完整 0.9 / 自然结束 0.8），互相重叠、解释成本高。
-最终只保留两个，各管一件事：
+年报对同一次播放只使用一种判定方式。已知时长时按比例判断，未知时长时按实听时间判断。
+只有未达标且手动切到上一首或下一首的播放才算跳过。例如 10 分钟的歌曲听了 2 分钟后切歌，计 1 次跳过、0 次有效播放，榜单仍累计 0.2 遍。
 
 | 常量 | 值 | 作用 | 谁在用 |
 | --- | --- | --- | --- |
-| `PlayEventMetrics.PLAY_THRESHOLD` | **0.25** | ≥25% = 有效播放；<25% 的手动切歌 = 跳过 | 录制器落库、`countSkipped`、`skipRanking`、`countValidPlays` |
-| `PlayEventMetrics.COMPLETE_LISTEN_RATIO` | **0.9** | 完整播放 | `countCompleted`、完整率 |
-| `PlayEventRecorder.NATURAL_END_MIN_RATIO` | 0.8 | 自然结束的另一道下限（堵"拖回开头"） | 录制器 |
+| `PlayEventMetrics.PLAY_THRESHOLD` | 0.25 | 已知时长时的有效播放下限 | 录制器、年报 |
+| `PlayEventMetrics.MIN_VALID_LISTENED_MS` | 120000 ms | 未知时长时的有效播放下限 | 年报 |
+| `PlayEventMetrics.COMPLETE_LISTEN_RATIO` | 0.9 | 完整播放 | 录制器 |
+| `PlayEventMetrics.COMPLETE_NATURAL_MIN_RATIO` | 0.8 | 自然结束时认定完整播放的下限 | 录制器、旧数据导入 |
 
-落库阈值与跳过阈值**合并成同一个 0.25**；两条跳过 SQL 改用 `:skipRatio` 参数，
-`PlayEventDao.kt` 内已无裸 `0.05`，录制器也没有重复常量。
-**这一切只影响指标口径，不影响排行榜**（见 5.1 最后修订）。
+录制器保留手动切歌事件。其他会话在已知时长时需听满 25%，未知时长时需听满 1 秒才保存。
+年报计算只读取已有事件。歌曲、歌手和专辑榜单按 `SUM(playScore)` 排序，次数取 `COUNT(*)`。
+
 #### 5.1.4 「重复度」改用有效播放（2026-10-28 修订）
 
 原式 `重复度 = 总播放次数 / 歌曲数`，把「点了就切」也算成听了一遍。现改为
 `有效播放次数 / 歌曲数`，分母仍是歌曲数，与榜单「次数」列同口径。
 
-- 新增 `AnnualReport.validPlays`（`countValidPlays(year, minRatio, minListenedMs)`）
-- `ReportStory.repeat` 与附录次级指标同步改用 `validPlays`
+- `AnnualReport.validPlays` 由 `countValidPlays(year)` 提供
+- 叙事页与附录共用 `ReportStory` 计算重复度。全年有效播放为零时，重复度为零
 - 实测：重复度 **10.53 → 7.67**（有效播放 ≈3789 / 494 首）
 
 > 「完整率」仍用 `完成播放 / 总播放次数`：它的含义是"记录到的播放里有多少听完了"，

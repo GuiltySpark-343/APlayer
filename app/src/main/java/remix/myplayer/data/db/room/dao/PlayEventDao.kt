@@ -7,6 +7,14 @@ import androidx.room.OnConflictStrategy.Companion.IGNORE
 import androidx.room.OnConflictStrategy.Companion.REPLACE
 import remix.myplayer.data.db.room.entity.PlayEvent
 
+// 时长已知按比例，未知按实听时间。两条跳过查询都只计入未达标的手动切歌。
+private const val VALID_PLAY = """(
+  CASE WHEN durationMs > 0 THEN listenRatio >= ${PlayEventMetrics.PLAY_THRESHOLD}
+       ELSE listenedMs >= ${PlayEventMetrics.MIN_VALID_LISTENED_MS} END
+)"""
+private const val MANUAL_SKIP =
+  "endReason IN ('SKIP_TO_NEXT', 'SKIP_TO_PREVIOUS') AND NOT $VALID_PLAY"
+
 @Dao
 interface PlayEventDao {
 
@@ -40,10 +48,6 @@ interface PlayEventDao {
 
   @Query("SELECT COALESCE(SUM(listenedMs), 0) FROM play_events WHERE eventType = 'playback' AND year = :year")
   suspend fun sumListenMs(year: Int): Long
-
-
-  @Query("SELECT COUNT(DISTINCT day) FROM play_events WHERE eventType = 'playback' AND year = :year")
-  suspend fun countListenDays(year: Int): Int
 
   @Query("SELECT COUNT(DISTINCT canonicalId) FROM play_events WHERE eventType = 'playback' AND year = :year")
   suspend fun countDistinctSongs(year: Int): Int
@@ -81,22 +85,20 @@ interface PlayEventDao {
     """
     SELECT COUNT(*) FROM play_events
     WHERE eventType = 'playback' AND year = :year
-      AND (listenRatio >= :playThreshold OR listenedMs >= :minListenedMs)
+      AND $VALID_PLAY
     """
   )
-  suspend fun countValidPlays(year: Int, playThreshold: Double, minListenedMs: Long): Int
+  suspend fun countValidPlays(year: Int): Int
 
-  // 跳过次数：手动切歌（下一首/上一首）且发生在曲目前 [skipRatio] 以内
+  // 只有未达到有效播放门槛的手动切歌才算跳过。
   @Query(
     """
     SELECT COUNT(*) FROM play_events
     WHERE eventType = 'playback' AND year = :year
-      AND endReason IN ('SKIP_TO_NEXT', 'SKIP_TO_PREVIOUS')
-      AND listenRatio < :skipRatio
+      AND $MANUAL_SKIP
     """
   )
-  suspend fun countSkipped(year: Int, skipRatio: Double): Int
-
+  suspend fun countSkipped(year: Int): Int
 
   // 年度第一首 / 最后一首（按开始时间）
   @Query("SELECT * FROM play_events WHERE eventType = 'playback' AND year = :year ORDER BY startedAt ASC LIMIT 1")
@@ -235,7 +237,7 @@ interface PlayEventDao {
   )
   suspend fun loopRanking(year: Int, limit: Int): List<LoopItem>
 
-  // 跳过排行：前 5% 内被手动切掉的歌曲，按跳过次数降序；同次数时播放次数少的排前面
+  // 跳过排行：按跳过次数降序；同次数时播放次数少的排前面
   @Query(
     """
     SELECT canonicalId AS canonicalId,
@@ -247,14 +249,13 @@ interface PlayEventDao {
       (SELECT COUNT(*) FROM play_events e3 WHERE e3.canonicalId = e1.canonicalId AND e3.eventType = 'playback' AND e3.year = :year) AS plays
     FROM play_events e1
     WHERE e1.eventType = 'playback' AND e1.year = :year
-      AND e1.endReason IN ('SKIP_TO_NEXT', 'SKIP_TO_PREVIOUS')
-      AND e1.listenRatio < :skipRatio
+      AND $MANUAL_SKIP
     GROUP BY canonicalId
     ORDER BY skips DESC, plays ASC
     LIMIT :limit
     """
   )
-  suspend fun skipRanking(year: Int, limit: Int, skipRatio: Double): List<SkipItem>
+  suspend fun skipRanking(year: Int, limit: Int): List<SkipItem>
 
   // P1：流派占比
   @Query(

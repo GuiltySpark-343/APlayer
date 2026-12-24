@@ -19,6 +19,7 @@ fun PageCalendar(report: AnnualReport) {
     CalendarHeatmap(
       title = stringResource(R.string.stat_heatmap),
       days = report.dailyDistribution,
+      daysInMonth = report.daysInMonth,
       height = 260.dp
     )
     Spacer(Modifier.height(8.dp))

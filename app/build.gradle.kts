@@ -293,6 +293,7 @@ dependencies {
     debugImplementation(libs.androidx.ui.test.manifest)
     testImplementation(libs.junit4)
     testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.ui.test.junit4)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.nav)
     implementation(libs.androidx.hilt.navi.compose)

@@ -9,7 +9,7 @@
 
 ## 0. 总览
 
-播放器在运行中**逐次**记录“播放事件”（每次有效收听一条），用于年度听歌报告。
+播放器逐次记录播放会话，包括提前手动切歌，用于年度听歌报告。
 - Android 端用 **Room** 表 `play_events` 本地存储，可导出 **JSONL**（一行一条事件）。
 - 跨平台统一关键字段：`eventId`（用于去重）、`deviceId`、`schemaVersion`、`canonicalId`、`UTC ISO 8601`。
 - 汇总统计从事件派生，事件本身是唯一事实来源。
@@ -19,8 +19,10 @@
 - 会话开始：歌曲开始播放（或切到新歌且正在播放）。
 - 累计：仅播放状态下按位置 100ms 递增累计 `listenedMs`；相邻位置增量 >2500ms 视为 seek 不计入；位置回退到接近开头视为单曲循环新开一轮。
 - 结束：切歌/自然结束/错误/服务停止/单曲循环重置/暂停后切歌。
-- 阈值：有效播放 `listenedMs/durationMs >= 0.1`（未知时长需 `listenedMs >= 1000ms`）；`listenRatio=min(ratio,1)`；`playScore=listenRatio`；`completed = duration>0 && (ratio>=0.9 || endReason==NATURAL_END)`。
-- 跳过例外：**手动切歌（`SKIP_TO_NEXT`/`SKIP_TO_PREVIOUS`）且 `listenRatio < 0.05`（曲目前 5%）的会话即使低于有效阈值也落库**，用于「跳过排行」。否则前 5% 就被切掉的歌会被整条丢弃，跳过统计恒为 0。
+- 保存会话时，已知时长需听满 25%，未知时长需实听至少 1 秒。手动切歌（`SKIP_TO_NEXT` 或 `SKIP_TO_PREVIOUS`）即使未达标也保存。
+- 已知时长的 `listenRatio` 为实听时长除以曲长，限制在 0 到 1 之间。未知时长时取 0。`playScore = listenRatio`。
+- 年报中，已知时长的歌曲听满 25% 算有效播放，未知时长的歌曲实听满 120 秒算有效播放。只有未达到相应标准的手动切歌计入跳过和跳过排行。
+- 完整播放要求时长已知，且听完率达到 90%，或自然结束且听完率达到 80%。
 - 每会话一条；暂停→恢复同一事件；拖动不虚增。
 
 ## 2. `source` 枚举
@@ -58,6 +60,6 @@
 
 ## 8. 注意
 
-- 统计本地化、不依赖账号；提供开关与清除入口。
+- 统计数据保存在本地。年报和设置页清除前都会提示影响所有年份，取消会保留全部记录。
 - `eventType` 预留 `playback`/`song_added`/`song_removed`/`metadata_changed`；本期实现 playback + song_added。
 - 同步按 `eventId` 幂等导入，事件不可变，修正产生新事件或更高 `schemaVersion`。

@@ -126,43 +126,37 @@ internal object DbMigrations {
     }
   }
 
-  /**
-   * 歌曲标签系统（T0）：纯新增两张表，不触碰既有表。
-   *
-   * DDL 必须与 Room 由实体生成的 schema 完全一致（见 app/schemas/.../13.json），
-   * 否则 Room 的 schema 校验会在运行时抛异常。
-   */
   val migration12to13 = object : Migration(12, 13) {
     override fun migrate(db: SupportSQLiteDatabase) {
-      db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `tags` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tagId` TEXT NOT NULL, `name` TEXT NOT NULL, `alias` TEXT, `category` TEXT NOT NULL, `kind` TEXT NOT NULL, `colorArgb` INTEGER, `sortOrder` INTEGER NOT NULL, `isPreset` INTEGER NOT NULL, `aliasOf` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
-      )
-      db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_tagId` ON `tags` (`tagId`)")
-      db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_category_sortOrder` ON `tags` (`category`, `sortOrder`)")
+      createTagTables(db)
+      insertPresetTags(db)
+    }
+  }
 
-      db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `song_tags` (`canonicalId` TEXT NOT NULL, `tagId` TEXT NOT NULL, `score` REAL, `source` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`canonicalId`, `tagId`))"
-      )
-      db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_tags_tagId` ON `song_tags` (`tagId`)")
-      db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_tags_canonicalId` ON `song_tags` (`canonicalId`)")
+  private fun createTagTables(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      "CREATE TABLE IF NOT EXISTS `tags` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `tagId` TEXT NOT NULL, `name` TEXT NOT NULL, `alias` TEXT, `category` TEXT NOT NULL, `kind` TEXT NOT NULL, `colorArgb` INTEGER, `sortOrder` INTEGER NOT NULL, `isPreset` INTEGER NOT NULL, `aliasOf` TEXT, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL)"
+    )
+    db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_tagId` ON `tags` (`tagId`)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_category_sortOrder` ON `tags` (`category`, `sortOrder`)")
 
-      // 预设词表（幂等：INSERT OR IGNORE，重复执行不产生重复行）
-      TagSeeds.PRESET_TAGS.forEach { seed ->
-        db.execSQL(
-          "INSERT OR IGNORE INTO `tags` (`tagId`, `name`, `alias`, `category`, `kind`, `colorArgb`, `sortOrder`, `isPreset`, `aliasOf`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)",
-          arrayOf(
-            seed.tagId,
-            seed.name,
-            seed.alias,
-            seed.category,
-            seed.kind,
-            seed.colorArgb,
-            seed.sortOrder,
-            TagSeeds.CREATED_AT,
-            TagSeeds.CREATED_AT
-          )
+    db.execSQL(
+      "CREATE TABLE IF NOT EXISTS `song_tags` (`canonicalId` TEXT NOT NULL, `tagId` TEXT NOT NULL, `score` REAL, `source` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, `deleted` INTEGER NOT NULL, PRIMARY KEY(`canonicalId`, `tagId`))"
+    )
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_tags_tagId` ON `song_tags` (`tagId`)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_tags_canonicalId` ON `song_tags` (`canonicalId`)")
+  }
+
+  /** 新建、迁移和补齐预设共用同一份词表。遇到相同的 tagId 时保留原有定义。 */
+  fun insertPresetTags(db: SupportSQLiteDatabase) {
+    TagSeeds.PRESET_TAGS.forEach { seed ->
+      db.execSQL(
+        "INSERT OR IGNORE INTO `tags` (`tagId`, `name`, `alias`, `category`, `kind`, `colorArgb`, `sortOrder`, `isPreset`, `aliasOf`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)",
+        arrayOf<Any?>(
+          seed.tagId, seed.name, seed.alias, seed.category, seed.kind, seed.colorArgb,
+          seed.sortOrder, TagSeeds.CREATED_AT, TagSeeds.CREATED_AT
         )
-      }
+      )
     }
   }
 
@@ -214,6 +208,9 @@ internal object DbMigrations {
    */
   val migration14to15 = object : Migration(14, 15) {
     override fun migrate(db: SupportSQLiteDatabase) {
+      // 合并标签分支前的 v14 缺少两张标签表。先补建，避免 Room 校验失败。
+      // 已有表和标签保持原样，未初始化的词表由打开数据库时的检查补齐。
+      createTagTables(db)
       db.execSQL(
         "UPDATE `play_events` SET `completed` = 0 " +
           "WHERE `completed` = 1 AND `listenRatio` < 0.8"

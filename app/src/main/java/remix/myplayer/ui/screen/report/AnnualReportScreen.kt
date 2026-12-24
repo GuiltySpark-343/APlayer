@@ -47,6 +47,8 @@ import remix.myplayer.data.model.report.AnnualReport
 import remix.myplayer.data.model.report.SongMoment
 import remix.myplayer.ui.component.report.StoryCard
 import remix.myplayer.ui.component.report.chart.TrendLineChart
+import remix.myplayer.ui.dialog.ClearPlayStatsDialog
+import remix.myplayer.ui.dialog.rememberDialogState
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.theme.report.LocalReportTokens
 import remix.myplayer.ui.theme.report.ReportTokenDefaults
@@ -271,24 +273,18 @@ private fun MetricCard(report: AnnualReport) {
 
 @Composable
 private fun ExtraMetricCard(report: AnnualReport) {
-  val plays = report.plays
-  val completeRate = if (plays > 0) report.completedPlays.toDouble() / plays else 0.0
-  // 重复度与探索度都用"有效播放/首听"比"歌曲数"，与榜单口径一致（不再用总播放次数）
-  val effectivePlays = if (report.validPlays > 0) report.validPlays else plays
-  val repeat = if (report.distinctSongs > 0) effectivePlays.toDouble() / report.distinctSongs else 0.0
-  val explore =
-    if (report.distinctSongs > 0) report.firstListenedSongs.toDouble() / report.distinctSongs else 0.0
+  val metrics = ReportStory.analyze(report)
 
   StoryCard {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      MetricItem(stringResource(R.string.stat_complete_rate), formatPercent(completeRate))
-      MetricItem(stringResource(R.string.stat_repeat), "%.2f".format(repeat))
+      MetricItem(stringResource(R.string.stat_complete_rate), formatPercent(metrics.completeRate))
+      MetricItem(stringResource(R.string.stat_repeat), "%.2f".format(metrics.repeat))
     }
     Row(
       modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
       horizontalArrangement = Arrangement.SpaceBetween
     ) {
-      MetricItem(stringResource(R.string.stat_explore), formatPercent(explore))
+      MetricItem(stringResource(R.string.stat_explore), formatPercent(metrics.explore))
       MetricItem(
         stringResource(R.string.stat_streak),
         longestStreak(report.year, report.dailyDistribution).toString()
@@ -576,7 +572,6 @@ private fun HeatmapCard(report: AnnualReport) {
   val byDay = HashMap<Pair<Int, Int>, Long>()
   report.dailyDistribution.forEach { byDay[it.month to it.day] = it.listenedMs }
   val maxMs = report.dailyDistribution.maxOf { it.listenedMs }.coerceAtLeast(1L)
-  val daysInMonth = intArrayOf(31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
   StoryCard(title = stringResource(R.string.stat_heatmap)) {
     for (month in 1..12) {
@@ -589,7 +584,7 @@ private fun HeatmapCard(report: AnnualReport) {
           fontSize = 9.sp,
           modifier = Modifier.width(20.dp)
         )
-        for (day in 1..daysInMonth[month - 1]) {
+        for (day in 1..report.daysInMonth[month - 1]) {
           val ms = byDay[month to day] ?: 0L
           val alpha = if (ms <= 0) 0.08f else (0.25f + 0.75f * ms / maxMs).toFloat()
           Box(
@@ -691,13 +686,16 @@ private fun SourceCard(report: AnnualReport) {
 }
 
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
   onGeneratePlaylist: () -> Unit,
   onShareCard: () -> Unit,
   onExport: () -> Unit,
   onImport: () -> Unit,
   onClear: () -> Unit
 ) {
+  val clearState = rememberDialogState()
+  ClearPlayStatsDialog(clearState, onClear)
+
   Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       SectionButton(text = stringResource(R.string.generate_playlist), onClick = onGeneratePlaylist)
@@ -706,7 +704,7 @@ private fun ActionRow(
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       SectionButton(text = stringResource(R.string.export_jsonl), onClick = onExport)
       SectionButton(text = stringResource(R.string.import_jsonl), onClick = onImport)
-      SectionButton(text = stringResource(R.string.clear_play_stats), onClick = onClear)
+      SectionButton(text = stringResource(R.string.clear_play_stats), onClick = clearState::show)
     }
   }
 }

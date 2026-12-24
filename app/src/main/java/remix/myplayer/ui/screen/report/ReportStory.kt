@@ -40,10 +40,9 @@ object ReportStory {
     val latePlays = report.hourDistribution.filter { it.hour in 0..5 }.sumOf { it.plays }
     val lateRatio = if (plays > 0) latePlays.toDouble() / plays else 0.0
 
-    // 重复度用**有效播放**次数算，与榜单同口径；用总次数会把"点了就切"也算成听了一遍
-    val effectivePlays = if (report.validPlays > 0) report.validPlays else plays
+    // 全部跳过时有效次数为零，不能回退到包含跳过的总次数。
     val repeat = if (report.distinctSongs > 0) {
-      effectivePlays.toDouble() / report.distinctSongs
+      report.validPlays.toDouble() / report.distinctSongs
     } else {
       0.0
     }
@@ -53,7 +52,6 @@ object ReportStory {
       0.0
     }
     val skipRate = if (plays > 0) report.skippedPlays.toDouble() / plays else 0.0
-    // 只保留一个 0.25 阈值后，"完整率"已无意义；这里改看「有效播放占比」
     val completeRate = if (plays > 0) report.completedPlays.toDouble() / plays else 0.0
 
     val autoPlays = report.sourceBreakdown.firstOrNull { it.source == "QUEUE_AUTO" }?.plays ?: 0

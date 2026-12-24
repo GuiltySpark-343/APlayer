@@ -218,7 +218,6 @@ object ReportPoster {
     val byDay = HashMap<Pair<Int, Int>, Long>()
     report.dailyDistribution.forEach { byDay[it.month to it.day] = it.listenedMs }
     val maxMs = report.dailyDistribution.maxOfOrNull { it.listenedMs }?.coerceAtLeast(1L) ?: 1L
-    val daysInMonth = intArrayOf(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
     val cell = HEATMAP_CELL
     val gap = HEATMAP_GAP
@@ -226,7 +225,7 @@ object ReportPoster {
     val cellPaint = Paint()
 
     for (month in 1..12) {
-      for (day in 1..daysInMonth[month - 1]) {
+      for (day in 1..report.daysInMonth[month - 1]) {
         val ms = byDay[month to day] ?: 0L
         val alpha = if (ms <= 0) 22 else (60 + 195 * ms / maxMs).toInt().coerceAtMost(255)
         cellPaint.color = Color.argb(

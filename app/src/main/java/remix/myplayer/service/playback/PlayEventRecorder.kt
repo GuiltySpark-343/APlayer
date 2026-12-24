@@ -21,8 +21,8 @@ import java.util.UUID
  * - begin：歌曲开始播放（或切到新歌且正在播放）时建立会话，并补登记 song_added（首次出现才写）。
  * - accumulate：仅在播放状态下，按 position 增量累计，增量异常视为 seek 忽略。
  * - end：切歌/自然结束/错误/停止/单曲循环重置时最终化。
- * - discard：有效收听比例 < 0.1（或未知时长时收听 < 1s）的会话不落库（但 song_added 已登记）。
- *   例外：前 [SKIP_RATIO_THRESHOLD] 内被手动切歌的会话即使不达标也落库，用于跳过统计。
+ * - discard：未达 [PlayEventMetrics.PLAY_THRESHOLD]（时长未知时不足 1 秒）的会话不落库。
+ *   手动切歌仍会保存，以便按报告口径统计跳过。
  *
  * 派生字段（year/month/day/hour/weekday）按设备本地时区计算；只有 startedAt/endedAt
  * 是 UTC epoch 毫秒。
@@ -176,7 +176,7 @@ class PlayEventRecorder(
     val naturalEnd = endReason == PlayEventEndReason.NATURAL_END
     val completed = durationMs > 0 &&
         (ratio >= PlayEventMetrics.COMPLETE_LISTEN_RATIO ||
-            (naturalEnd && ratio >= NATURAL_END_MIN_RATIO))
+            (naturalEnd && ratio >= PlayEventMetrics.COMPLETE_NATURAL_MIN_RATIO))
     val isManualSkip = endReason == PlayEventEndReason.SKIP_TO_NEXT ||
         endReason == PlayEventEndReason.SKIP_TO_PREVIOUS
     val isEarlySkip = isManualSkip && !isEffective
@@ -284,11 +284,9 @@ class PlayEventRecorder(
     private const val MAX_SEEK_GAP = 2500L
     private const val LOOP_RESET_THRESHOLD = 1000L
 
-    /** 时长未知时的兜底：实听 ≥1s 才算有效（时长已知时走 25% 阈值）。 */
+    /** 时长未知时的落库门槛。报告的有效播放判定另用 [PlayEventMetrics.MIN_VALID_LISTENED_MS]。 */
     private const val MIN_LISTEN_MS_UNKNOWN_DURATION = 1000L
 
-    /** 自然结束时认定"完整"的听完率下限（见 finishSession 注释）。 */
-    private const val NATURAL_END_MIN_RATIO = 0.8
     private const val SESSION_GAP_MS = 30L * 60L * 1000L
   }
 }

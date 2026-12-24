@@ -12,6 +12,7 @@ import remix.myplayer.data.db.room.dao.TopAlbumItem
 import remix.myplayer.data.db.room.dao.TopArtistItem
 import remix.myplayer.data.db.room.dao.TopPlayItem
 import remix.myplayer.data.db.room.dao.WeekdayCount
+import java.util.GregorianCalendar
 
 /**
  * 某一年度的听歌报告聚合结果。
@@ -19,12 +20,11 @@ import remix.myplayer.data.db.room.dao.WeekdayCount
 data class AnnualReport(
   val year: Int,
   val plays: Int,
-  /** 有效播放次数（≥25% 或实听 ≥2 分钟）。用于「重复度」，**不参与排行榜排序**。 */
-  val validPlays: Int = 0,
+  /** 有效播放次数（已知时长 ≥25%，未知时长实听 ≥2 分钟）。用于重复度，不参与排行榜排序。 */
+  val validPlays: Int,
   val completedPlays: Int,
   val listenScore: Double,
   val listenMs: Long,
-  val listenedDays: Int,
   val distinctSongs: Int,
   val distinctArtists: Int,
   val distinctAlbums: Int,
@@ -55,7 +55,15 @@ data class AnnualReport(
   // ---- P3-6 ----
   /** 按季度的曲风分布（曲风进化史）。默认空，避免破坏其它构造点。 */
   val genreByQuarter: List<GenreQuarterCount> = emptyList()
-)
+) {
+  /** 年历已按月、日分组。跨月的同一日号要分别计数。 */
+  val listenedDays: Int get() = dailyDistribution.size
+
+  /** 叙事页、数据页和分享海报按报告年份使用同一份月历。 */
+  val daysInMonth = listOf(
+    31, if (GregorianCalendar().isLeapYear(year)) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+  )
+}
 
 /**
  * 年度某个时刻的歌曲（用于“年度第一首/最后一首”）。

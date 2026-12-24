@@ -5,8 +5,7 @@ import remix.myplayer.data.db.room.entity.TagDef
 /**
  * 预设标签词表（随版本发布）。
  *
- * 由 `migration12to13` 写入数据库：保证任何设备、任何时间升级后的预设 tagId 集合一致，
- * 且重复执行幂等（INSERT OR IGNORE）。
+ * 新建数据库、12 → 13 迁移和旧库补齐均使用同一份预设，按 tagId 幂等插入。
  *
  * 情绪词自带 (valence, arousal) 预设坐标 —— 打标面板「点一下即打分」就写这组值，
  * 需要精确的用户可在面板里展开 5 档滑条覆盖。见 docs/song-tag-system-design.md §4.6。

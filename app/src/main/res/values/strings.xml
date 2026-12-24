@@ -606,7 +606,8 @@
   <string name="clear_play_stats">Clear listening stats</string>
   <string name="play_stat_enabled">Listening stats</string>
   <string name="play_stat_enabled_desc">Record play events for the annual report</string>
-  <string name="confirm_clear_play_stats">Clear all listening stats?</string>
+  <string name="confirm_clear_play_stats">Clear listening stats for all years?</string>
+  <string name="clear_play_stats_warning">This cannot be undone. Your music files, playlists and song tags will be kept.</string>
   <!-- Annual report P0 additions -->
   <string name="stat_complete_rate">Completion Rate</string>
   <string name="stat_repeat">Repeat</string>

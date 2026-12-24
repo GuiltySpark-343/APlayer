@@ -2,12 +2,14 @@ package remix.myplayer.data.db.room
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.edit
 import androidx.room.Database
 import androidx.room.InvalidationTracker
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import remix.myplayer.data.db.DbMigrations.insertPresetTags
 import remix.myplayer.data.db.DbMigrations.migration10to11
 import remix.myplayer.data.db.DbMigrations.migration11to12
 import remix.myplayer.data.db.DbMigrations.migration12to13
@@ -41,6 +43,7 @@ import remix.myplayer.data.db.room.entity.Smb
 import remix.myplayer.data.db.room.entity.SongTag
 import remix.myplayer.data.db.room.entity.TagDef
 import remix.myplayer.data.db.room.entity.WebDav
+import remix.myplayer.data.prefs.PrefKeys
 import remix.myplayer.service.MusicService
 import remix.myplayer.ui.activity.base.BaseMusicActivity.Companion.EXTRA_PLAYLIST
 import remix.myplayer.util.Util.sendLocalBroadcast
@@ -99,7 +102,7 @@ abstract class AppDatabase : RoomDatabase() {
         INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
       }
 
-    private fun buildDatabase(context: Context): AppDatabase {
+    internal fun buildDatabase(context: Context): AppDatabase {
       val migration1to3 = object : Migration(1, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
         }
@@ -121,6 +124,7 @@ abstract class AppDatabase : RoomDatabase() {
           .addMigrations(migration12to13)
           .addMigrations(migration13to14)
           .addMigrations(migration14to15)
+          .addCallback(TagPresetInitializer(context.applicationContext))
           .build()
       database.invalidationTracker.addObserver(object :
         InvalidationTracker.Observer(PlayList.TABLE_NAME, PlayQueue.TABLE_NAME) {
@@ -142,5 +146,30 @@ abstract class AppDatabase : RoomDatabase() {
       return database
     }
 
+  }
+}
+
+private class TagPresetInitializer(private val context: Context) : RoomDatabase.Callback() {
+  override fun onCreate(db: SupportSQLiteDatabase) {
+    insertPresetTags(db)
+  }
+
+  override fun onOpen(db: SupportSQLiteDatabase) {
+    // 旧版直接新建的数据库没经过 12 → 13 迁移。只检查一次，避免把用户删除的标签加回来。
+    val prefs = context.getSharedPreferences(PrefKeys.Setting.NAME, Context.MODE_PRIVATE)
+    if (prefs.getBoolean(PrefKeys.Setting.TAG_PRESETS_CHECKED, false)) return
+
+    val hasPresets = db.query("SELECT 1 FROM tags WHERE isPreset = 1 LIMIT 1")
+      .use { it.moveToFirst() }
+    if (!hasPresets) {
+      db.beginTransaction()
+      try {
+        insertPresetTags(db)
+        db.setTransactionSuccessful()
+      } finally {
+        db.endTransaction()
+      }
+    }
+    prefs.edit { putBoolean(PrefKeys.Setting.TAG_PRESETS_CHECKED, true) }
   }
 }

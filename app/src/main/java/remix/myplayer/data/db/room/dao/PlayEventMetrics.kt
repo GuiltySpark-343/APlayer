@@ -13,15 +13,21 @@ package remix.myplayer.data.db.room.dao
  */
 object PlayEventMetrics {
 
-  /** 有效播放 / 跳过分界：≥25% 有效播放，<25% 的手动切歌算跳过。 */
+  /** 时长已知时，≥25% 有效播放，<25% 的手动切歌算跳过。 */
   const val PLAY_THRESHOLD = 0.25
 
-  /** 完整播放阈值；自然结束还需 ratio ≥ PlayEventRecorder.NATURAL_END_MIN_RATIO。 */
+  /** 完整播放阈值；自然结束还需 ratio ≥ [COMPLETE_NATURAL_MIN_RATIO]。 */
   const val COMPLETE_LISTEN_RATIO = 0.9
 
   /**
-   * 时长未知（durationMs = 0 → ratio = 0）时的兜底：实听 ≥ 2 分钟也算一次有效播放。
-   * 仅用于「有效播放次数」这类计数，**不影响排行榜**。
+   * 自然结束时认定"完整"的听完率下限。
+   * `NATURAL_END` 也包含「用户把进度拖回开头」，所以必须再加一道下限。
+   */
+  const val COMPLETE_NATURAL_MIN_RATIO = 0.8
+
+  /**
+   * 仅在时长未知时，实听满 2 分钟算有效播放，不足 2 分钟的手动切歌算跳过。
+   * 不影响录制器保存原始事件的门槛或按遍数排序的榜单。
    */
   const val MIN_VALID_LISTENED_MS = 120_000L
 

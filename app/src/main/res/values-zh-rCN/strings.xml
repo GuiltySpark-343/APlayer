@@ -588,7 +588,8 @@
   <string name="clear_play_stats">清除播放统计数据</string>
   <string name="play_stat_enabled">播放统计</string>
   <string name="play_stat_enabled_desc">记录播放事件以生成年度报告</string>
-  <string name="confirm_clear_play_stats">确定清除所有播放统计数据？</string>
+  <string name="confirm_clear_play_stats">清除所有年份的播放统计数据？</string>
+  <string name="clear_play_stats_warning">此操作无法撤销。歌曲文件、歌单和歌曲标签会保留。</string>
   <!-- 年度报告 P0 补充 -->
   <string name="stat_complete_rate">完整率</string>
   <string name="stat_repeat">重复度</string>
