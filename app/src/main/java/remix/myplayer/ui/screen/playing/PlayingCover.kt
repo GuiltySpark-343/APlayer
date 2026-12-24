@@ -1,28 +1,33 @@
 package remix.myplayer.ui.screen.playing
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import remix.myplayer.R
 import remix.myplayer.data.model.audio.Song
 import remix.myplayer.data.prefs.SettingPrefs
 import remix.myplayer.glide.addBitmapListener
 import remix.myplayer.service.Command
 import remix.myplayer.service.playback.MusicStateSource
+import remix.myplayer.ui.theme.ArtworkPlaceholder
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.viewmodel.playbackViewModel
 import remix.myplayer.viewmodel.settingViewModel
-import timber.log.Timber
+import remix.myplayer.viewmodel.ArtworkRequest
 
 /**
  * 封面切换动画样式
@@ -74,21 +79,30 @@ enum class PlayingCoverAnimationStyle(val prefValue: String) {
   }
 }
 
-@OptIn(ExperimentalGlideComposeApi::class, ExperimentalAnimationApi::class)
+@OptIn(ExperimentalGlideComposeApi::class)
 @Composable
-internal fun PlayingCover(modifier: Modifier, song: Song) {
+internal fun PlayingCover(modifier: Modifier, song: Song, visible: Boolean) {
   val playbackVM = playbackViewModel
   val settingState by settingViewModel.settingsState.collectAsStateWithLifecycle()
   val coverAnimationStyle = settingState.cover.coverAnimationStyle
   val coverAnimationSpeed = normalizeCoverAnimationSpeed(settingState.cover.coverAnimationSpeed)
-  Timber.v("coverAnimationStyle: $coverAnimationStyle")
-  val isPrevious = MusicStateSource.currentPlaybackUiState.lastOp == Command.SKIP_TO_PREVIOUS
+  val theme = LocalTheme.current
+  val background = settingState.playingScreen.background
+  val playback by MusicStateSource.playbackUiState.collectAsStateWithLifecycle()
+  val progress = MusicStateSource.progressState.collectAsStateWithLifecycle()
+  val seek = playbackVM.seekBarUiState.collectAsStateWithLifecycle()
+  val isPrevious = playback.lastOp == Command.SKIP_TO_PREVIOUS
+  val systemMotion = systemMotionEnabled()
+  val animate = visible && theme.appearance.motion && systemMotion
+  val rotating = shouldRotate(visible, playback.isPlaying, theme.appearance.motion, systemMotion)
+  val fallback = remember(theme) { ArtworkPlaceholder(theme, fullBleed = true) }
 
   AnimatedContent(
     targetState = song,
     modifier = modifier,
     transitionSpec = {
-      buildCoverContentTransform(
+      if (!animate) EnterTransition.None togetherWith ExitTransition.None
+      else buildCoverContentTransform(
         style = coverAnimationStyle,
         isPrevious = isPrevious,
         speed = coverAnimationSpeed
@@ -96,11 +110,15 @@ internal fun PlayingCover(modifier: Modifier, song: Song) {
     },
     label = "CoverAnimation"
   ) { currentSong ->
-    val imageModifier = Modifier
-      .fillMaxSize()
-//      .shadow(elevation = 8.dp, shape = RoundedCornerShape(8.dp))
-      .clip(RoundedCornerShape(8.dp))
-    val contentModifier = when (coverAnimationStyle) {
+    val request = remember(currentSong, theme.skin, background) { ArtworkRequest(currentSong, theme.skin, background) }
+    if (currentSong == song) {
+      DisposableEffect(request) {
+        playbackVM.artwork.begin(request)
+        onDispose { playbackVM.artwork.end(request) }
+      }
+    }
+    val imageModifier = Modifier.fillMaxSize()
+    val contentModifier = when (coverAnimationStyle.takeIf { animate }) {
       PlayingCoverAnimationStyle.PAGE_TURN -> {
         horizontalFlip3DModifier(
           modifier = imageModifier,
@@ -122,16 +140,27 @@ internal fun PlayingCover(modifier: Modifier, song: Song) {
       else -> imageModifier
     }
 
-    GlideImage(
-      model = currentSong,
-      contentDescription = "PlayingCover",
-      contentScale = ContentScale.Crop,
-      failure = placeholder(LocalTheme.current.albumPlaceHolder),
-      loading = placeholder(LocalTheme.current.albumPlaceHolder),
-      modifier = contentModifier
-    ) { builder ->
-      builder.addBitmapListener { bitmap ->
-        playbackVM.updateSwatch(bitmap)
+    PlayerArtwork(contentModifier, currentSong, rotating && currentSong == song, progress = {
+      val actual = progress.value
+      val position = seek.value.uiProgress ?: actual.position
+      if (actual.duration > 0L) (position.toFloat() / actual.duration).coerceIn(0f, 1f) else 0f
+    }) { frame ->
+      key(request) {
+        val placeholder = if (theme.appearance.isClassicPlayer) placeholder(theme.albumPlaceHolder)
+          else placeholder(fallback)
+        GlideImage(
+          model = currentSong,
+          contentDescription = stringResource(R.string.player_show_cover),
+          contentScale = ContentScale.Crop,
+          failure = placeholder,
+          loading = placeholder,
+          modifier = frame
+        ) { builder ->
+          if (!request.enabled) builder
+          else builder.disallowHardwareConfig().addBitmapListener { bitmap ->
+            playbackVM.artwork.update(request, bitmap)
+          }
+        }
       }
     }
   }

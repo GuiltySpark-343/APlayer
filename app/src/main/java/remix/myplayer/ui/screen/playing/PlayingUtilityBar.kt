@@ -72,7 +72,8 @@ internal fun PlayingUtilityBar(
   swatch: Palette.Swatch
 ) {
   Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
-    val swatchColor = Color(swatch.rgb)
+    val theme = LocalTheme.current
+    val swatchColor = if (theme.appearance.isClassicPlayer) Color(swatch.rgb) else theme.highlight
     assert(playingScreenBottom != BOTTOM_SHOW_NONE)
 
     var nextSongIsVisible by remember(playingScreenBottom) {
@@ -119,16 +120,16 @@ internal fun PlayingUtilityBar(
 private fun NextSong(musicState: PlaybackUiState, swatchColor: Color, onClick: (() -> Unit)? = null) {
   CenterInBox(
     modifier = Modifier
-      .padding(horizontal = 36.dp)
+      .padding(horizontal = if (LocalTheme.current.appearance.isClassicPlayer) 36.dp else 20.dp)
       .fillMaxWidth()
-      .background(swatchColor.copy(0.1f), shape = RoundedCornerShape(2.dp))
+      .background(swatchColor.copy(0.1f), shape = if (LocalTheme.current.appearance.isClassicPlayer) RoundedCornerShape(2.dp) else LocalTheme.current.controlShape)
       .clickableWithoutRipple {
         onClick?.invoke()
       }
   ) {
     Text(
       text = stringResource(R.string.next_song, musicState.nextSong.title),
-      color = Color(
+      color = if (!LocalTheme.current.appearance.isClassicPlayer) LocalTheme.current.textSecondary else Color(
         if (LocalTheme.current.isLight) {
           "#a8a8a8"
         } else {

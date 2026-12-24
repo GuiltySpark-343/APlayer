@@ -2,16 +2,13 @@ package remix.myplayer.viewmodel
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.palette.graphics.Palette
 import androidx.palette.graphics.Palette.Swatch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,7 +22,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import remix.myplayer.R
 import remix.myplayer.data.model.audio.Song
-import remix.myplayer.data.prefs.SettingPrefs
 import remix.myplayer.repo.PlayQueueRepository
 import remix.myplayer.service.Command
 import remix.myplayer.service.MusicEventCallback
@@ -43,7 +39,6 @@ class PlaybackViewModel @Inject constructor(
   private val savedStateHandle: SavedStateHandle,
   @param:ApplicationContext private val context: Context,
   private val playQueueRepository: PlayQueueRepository,
-  private val settingPrefs: SettingPrefs,
 ) : ViewModel(), MusicEventCallback {
 
   val playbackUiState: StateFlow<PlaybackUiState> =
@@ -131,31 +126,8 @@ class PlaybackViewModel @Inject constructor(
     }
   }
 
-  private val _swatch = MutableStateFlow(defaultSwatch)
-  val swatch = _swatch.asStateFlow()
-
-  fun updateSwatch(bitmap: Bitmap?) {
-    if (settingPrefs.playingScreenBackground != SettingPrefs.BACKGROUND_ADAPTIVE_COLOR) {
-      return
-    }
-    if (bitmap == null) {
-      _swatch.value = defaultSwatch
-      return
-    }
-
-    viewModelScope.launch(Dispatchers.Default) {
-      val newSwatch: Swatch
-      val palette = Palette.from(bitmap).generate()
-      if (palette.mutedSwatch != null) {
-        newSwatch = palette.mutedSwatch!!
-      } else {
-        val swatches = ArrayList<Swatch>(palette.swatches)
-        swatches.sortWith(Comparator { o1, o2 -> o1.population.compareTo(o2.population) })
-        newSwatch = if (swatches.isNotEmpty()) swatches[0] else defaultSwatch
-      }
-      _swatch.value = newSwatch
-    }
-  }
+  internal val artwork = ArtworkSwatches(viewModelScope, { MusicStateSource.currentPlaybackUiState.song })
+  val swatch = artwork.swatch
 
   override fun onServiceConnected(service: MusicService) {
     Timber.v("onServiceConnected")

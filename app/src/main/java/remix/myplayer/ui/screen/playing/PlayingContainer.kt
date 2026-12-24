@@ -17,16 +17,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import remix.myplayer.R
 import remix.myplayer.data.prefs.SettingPrefs
+import remix.myplayer.ui.theme.AppTheme
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.Skin
+import remix.myplayer.ui.theme.themeBackdrop
+import remix.myplayer.viewmodel.PlaybackViewModel
 import remix.myplayer.util.ThemeUtil
 import remix.myplayer.viewmodel.playbackViewModel
 import remix.myplayer.viewmodel.settingViewModel
@@ -34,43 +40,60 @@ import remix.myplayer.viewmodel.settingViewModel
 @Composable
 fun PlayingContainer(content: @Composable () -> Unit) {
   val settingState by settingViewModel.settingsState.collectAsStateWithLifecycle()
-  val context = LocalContext.current
   val theme = LocalTheme.current
-  val initialColor = Color(
-    ThemeUtil.resolveColor(
-      context,
-      R.attr.colorSurface,
-      if (theme.isLight) Color.White.value.toInt() else Color.Black.value.toInt()
-    )
-  )
-
-  if (!theme.isLight) {
-    val background = theme.mainBackground
-    val brush = Brush.verticalGradient(colors = listOf(background, background))
-    Container(brush = brush, content = content)
-    return
+  val swatch by playbackViewModel.swatch.collectAsStateWithLifecycle()
+  val background = if (theme.appearance.isClassicPlayer) {
+    classicBackdrop(theme, settingState.playingScreen.background, Color(swatch.rgb))
+  } else {
+    Modifier.playerBackdrop(theme, swatch.takeUnless { it === PlaybackViewModel.defaultSwatch }?.let { Color(it.rgb) })
   }
+  // Keep the pager and lyrics at one composition site when switching styles.
+  Container(background, content)
+}
 
-  when (settingState.playingScreen.background) {
+@Composable
+private fun classicBackdrop(theme: AppTheme, background: Int, swatch: Color): Modifier {
+  if (!theme.isLight) return Modifier.background(theme.mainBackground)
+  val initialColor = Color(ThemeUtil.resolveColor(LocalContext.current, R.attr.colorSurface, android.graphics.Color.WHITE))
+  val top = when (background) {
     SettingPrefs.BACKGROUND_ADAPTIVE_COLOR -> {
-      val swatch by playbackViewModel.swatch.collectAsStateWithLifecycle()
       val color = remember(initialColor) { Animatable(initialValue = initialColor) }
-      val brush = Brush.verticalGradient(colors = listOf(color.value, initialColor))
-      Container(brush = brush, content = content)
+      val animate = theme.appearance.motion && systemMotionEnabled()
+      LaunchedEffect(swatch, initialColor, animate) {
+        if (animate) color.animateTo(swatch, animationSpec = tween(600)) else color.snapTo(swatch)
+      }
+      color.value
+    }
+    SettingPrefs.BACKGROUND_THEME -> theme.primary
+    else -> return Modifier
+  }
+  return Modifier.background(Brush.verticalGradient(listOf(top, initialColor)))
+}
 
-      LaunchedEffect(swatch, initialColor) {
-        color.animateTo(Color(swatch.rgb), animationSpec = tween(600))
+internal fun Modifier.playerBackdrop(theme: AppTheme, cover: Color?): Modifier {
+  if (theme.isBlack) return background(Color.Black)
+  return when (theme.skin) {
+    Skin.FLOW -> background(theme.mainBackground).drawWithCache {
+      val hue = cover ?: theme.highlight
+      // Bright cover pixels must not wash out the lyric text over the centre of the glow.
+      val strength = if (theme.isLight) .18f else (.53f - .36f * hue.luminance()).coerceIn(.2f, .46f)
+      val ambient = Brush.radialGradient(
+        listOf(hue.copy(strength), hue.copy(strength * .38f), hue.copy(0f)),
+        Offset(size.width * .62f, size.height * .37f), (size.height * .58f).coerceAtLeast(1f)
+      )
+      val secondary = Brush.linearGradient(
+        listOf(theme.secondary.copy(.13f), Color.Transparent),
+        Offset.Zero, Offset(size.width, size.height * .58f)
+      )
+      onDrawBehind {
+        drawRect(ambient)
+        drawRect(secondary)
       }
     }
-
-    SettingPrefs.BACKGROUND_THEME -> {
-      val brush = Brush.verticalGradient(colors = listOf(theme.primary, initialColor))
-      Container(brush = brush, content = content)
-    }
-
-    else -> {
-      Container(brush = null, content = content)
-    }
+    Skin.MEMO, Skin.RECORD -> background(Brush.verticalGradient(listOf(
+      theme.mainBackground, theme.surface, theme.mainBackground
+    ))).paperGrain()
+    else -> themeBackdrop(theme)
   }
 }
 
@@ -85,7 +108,7 @@ private val SmallWindowBottomSafePadding = 24.dp
 
 @Composable
 private fun Container(
-  brush: Brush?,
+  background: Modifier,
   content: @Composable () -> Unit
 ) {
   // 多窗口 / 系统小窗下 navigationBars 不报告 inset，但国产 ROM 会在小窗底部画手势 / 拖拽条盖住内容；
@@ -100,12 +123,7 @@ private fun Container(
   // 背景在 safeDrawingPadding 之前，铺满全屏（沉浸式）；内容由 safeDrawingPadding 内缩避开 insets。
   val modifier = Modifier
     .fillMaxSize()
-    .then(
-      if (brush != null) Modifier.background(
-        brush = brush,
-        shape = RectangleShape
-      ) else Modifier
-    )
+    .then(background)
     .safeDrawingPadding()
     .padding(bottom = extraBottom)
 

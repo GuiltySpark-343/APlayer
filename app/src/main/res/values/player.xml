@@ -1,0 +1,17 @@
+<resources>
+  <string name="player_dress">Customize</string>
+  <string name="player_dress_title">Customize player</string>
+  <string name="player_dress_preview">Live preview</string>
+  <string name="player_lyrics">Lyrics</string>
+  <string name="player_cover">Back to cover</string>
+  <string name="player_current_line">Current line</string>
+  <string name="player_find_lyrics">Find lyrics</string>
+  <string name="player_unfavorite">Remove from favorites</string>
+  <string name="player_archive">Photo album</string>
+  <string name="player_stamp">MUSIC</string>
+  <string name="player_show_cover">Album artwork</string>
+  <string name="player_back">Close player</string>
+  <string name="player_more">More options</string>
+  <string name="player_seek_line">Play from %1$s</string>
+  <string name="player_font">Aa</string>
+</resources>

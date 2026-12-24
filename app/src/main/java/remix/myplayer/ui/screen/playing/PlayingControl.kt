@@ -3,6 +3,8 @@ package remix.myplayer.ui.screen.playing
 import android.content.Intent
 import android.view.ViewGroup
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -33,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.toArgb
@@ -58,6 +61,7 @@ import remix.myplayer.service.playback.PlaybackUiState
 import remix.myplayer.ui.dialog.BottomDialog
 import remix.myplayer.ui.nav.MessageNotifier
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.Skin
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.common.TextSecondary
 import remix.myplayer.ui.widget.playpause.PlayPauseView
@@ -90,7 +94,10 @@ internal fun PlayingControl(
     horizontalArrangement = Arrangement.SpaceEvenly,
     verticalAlignment = Alignment.CenterVertically
   ) {
-    val swatchColor = Color(swatch.rgb)
+    val theme = LocalTheme.current
+    val classic = theme.appearance.isClassicPlayer
+    val swatchColor = if (classic) Color(swatch.rgb) else theme.textPrimary
+    val secondary = if (classic) swatchColor.copy(.5f) else theme.textSecondary
     val playMode = playbackUiState.playMode
     val viewModel = playbackViewModel
     val iconModifier = if (iconSize != null) Modifier.size(iconSize) else Modifier
@@ -106,7 +113,7 @@ internal fun PlayingControl(
         modifier = iconModifier,
         painter = painterResource(itemRes[playMode]!!.first),
         contentDescription = "PlayingMode",
-        colorFilter = ColorFilter.tint(swatchColor.copy(0.5f))
+        colorFilter = ColorFilter.tint(secondary)
       )
     }
 
@@ -146,6 +153,10 @@ internal fun PlayingControl(
       },
       buttonSize = buttonSize
     ) {
+      if (!classic) {
+        PlayerPlayPause(playbackUiState.isPlaying, playPauseSize)
+        return@ControlButton
+      }
       val size = with(LocalDensity.current) { playPauseSize.roundToPx() }
       AndroidView(
         factory = {
@@ -206,9 +217,24 @@ internal fun PlayingControl(
         modifier = iconModifier,
         painter = painterResource(R.drawable.play_btn_normal_list),
         contentDescription = "PlayingPlayQueue",
-        colorFilter = ColorFilter.tint(swatchColor.copy(0.5f))
+        colorFilter = ColorFilter.tint(secondary)
       )
     }
+  }
+}
+
+@Composable
+internal fun PlayerPlayPause(playing: Boolean, size: Dp) {
+  val theme = LocalTheme.current
+  val shape = theme.controlShape
+  val stroke = if (theme.skin == Skin.POP) 2.dp else 1.dp
+  Box(Modifier.size(size).shadow(5.dp, shape).background(theme.accent, shape)
+    .border(stroke, theme.outline, shape), contentAlignment = Alignment.Center) {
+    Image(
+      painterResource(if (playing) R.drawable.ic_pause_black_24dp else R.drawable.ic_play_arrow_black_24dp),
+      stringResource(if (playing) R.string.pause_play else R.string.play), Modifier.size(size * .56f),
+      colorFilter = ColorFilter.tint(theme.onAccent)
+    )
   }
 }
 
@@ -264,7 +290,7 @@ private fun PlayQueueDialog(
               } else {
                 TextPrimary(
                   song.title,
-                  color = if (song == musicState.song) LocalTheme.current.secondary else LocalTheme.current.textPrimary
+                  color = if (song == musicState.song) LocalTheme.current.highlight else LocalTheme.current.textPrimary
                 )
                 TextSecondary(song.artist)
               }
@@ -341,7 +367,9 @@ private fun RowScope.ControlButton(
     Modifier.clickWithRipple { onClick() }
   }
   val isPortrait = LocalContext.current.isPortraitOrientation()
-  val buttonModifier = if (buttonSize != null) {
+  val buttonModifier = if (!LocalTheme.current.appearance.isClassicPlayer) {
+    modifier.weight(1f).height(buttonSize ?: 70.dp)
+  } else if (buttonSize != null) {
     modifier
       .weight(1f, isPortrait)
       .size(buttonSize)

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,19 +42,19 @@ import remix.myplayer.lyric.provider.ILyricsProvider
 import remix.myplayer.lyric.provider.UriProvider
 import remix.myplayer.ui.nav.MessageNotifier
 import remix.myplayer.ui.theme.LocalTheme
-import remix.myplayer.ui.widget.app.ProgressAware
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.common.TextSecondary
 import remix.myplayer.util.Util.registerLocalReceiver
 import remix.myplayer.util.Util.unregisterLocalReceiver
 import remix.myplayer.util.ext.clickWithRipple
+import remix.myplayer.viewmodel.playbackViewModel
 import remix.myplayer.viewmodel.settingViewModel
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
 @Composable
-internal fun PlayingLyric(song: Song) {
+internal fun PlayingLyric(song: Song, visible: Boolean, onFindLyrics: () -> Unit) {
   val context = LocalContext.current
 
   val settingVM = settingViewModel
@@ -86,26 +88,38 @@ internal fun PlayingLyric(song: Song) {
 
   if (searching || lyrics.isEmpty()) {
     val placeholder = stringResource(if (searching) R.string.searching else R.string.no_lrc)
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center) {
       TextSecondary(
         placeholder,
         fontSize = (DEFAULT_TEXT_SIZE * settingState.lyric.fontScale).sp
       )
+      if (!searching && song.valid()) {
+        TextButton(onClick = onFindLyrics) {
+          TextPrimary(stringResource(R.string.player_find_lyrics), color = LocalTheme.current.highlight)
+        }
+      }
     }
   } else {
-    ProgressAware { progress, duration ->
+    val playback = playbackViewModel
+    val seek by playback.seekBarUiState.collectAsStateWithLifecycle()
+    val animate = visible && LocalTheme.current.appearance.motion && systemMotionEnabled()
+    PlayerProgress(visible) { progress, duration ->
       Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         LyricContainer(
           Modifier.fillMaxSize(),
           lyrics,
-          progress,
+          seek.uiProgress ?: progress,
           duration,
           lyricOffset,
           settingState.lyric.fontScale,
+          animate = animate && !seek.interacting,
+          onSeek = playback::setProgress
         )
 
         if (panelState.show) {
-          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          Column(Modifier.background(LocalTheme.current.surface, LocalTheme.current.cardShape),
+            horizontalAlignment = Alignment.CenterHorizontally) {
             OffsetButton(iconRes = R.drawable.ic_stat_1_24dp, text = "-0.5s") {
               lyricOffset = max(-6000L, lyricOffset - 500)
               lyricsManager.offset = lyricOffset

@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.painter.Painter
@@ -93,11 +95,23 @@ fun AppearanceMark(
 }
 
 /** Reuses the selected skin's illustration for missing artwork. Does not initiate an image request. */
-class ArtworkPlaceholder(private val theme: AppTheme) : Painter() {
+class ArtworkPlaceholder(
+  private val theme: AppTheme,
+  private val fullBleed: Boolean = false
+) : Painter() {
   override val intrinsicSize: Size get() = Size.Unspecified
   override fun DrawScope.onDraw() {
     drawRect(theme.selection)
-    drawMark(theme, theme.skin.player, VinylMaterial.BLACK)
+    if (fullBleed && size.minDimension > 0f) {
+      // Fill the entire print or label without putting another frame inside the player artwork.
+      clipRect {
+        scale(1.3f * size.maxDimension / size.minDimension) {
+          drawMark(theme, PlayerLook.COVER, VinylMaterial.BLACK)
+        }
+      }
+    } else {
+      drawMark(theme, theme.skin.player, VinylMaterial.BLACK)
+    }
   }
 }
 

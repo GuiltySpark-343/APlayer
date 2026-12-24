@@ -65,6 +65,8 @@ import remix.myplayer.viewmodel.timerViewModel
 fun PlayingDropDownMenu(
   expanded: Boolean,
   song: Song,
+  onDress: () -> Unit,
+  onLyrics: () -> Unit,
   onDismissRequest: () -> Unit
 ) {
   if (!song.valid()) {
@@ -81,6 +83,7 @@ fun PlayingDropDownMenu(
 
   val menuItems =
     listOf(
+      R.string.player_dress_title,
       R.string.song_edit,
       R.string.song_detail,
       R.string.collect,
@@ -124,55 +127,6 @@ fun PlayingDropDownMenu(
 
   val speedDialogState = rememberDialogState()
   SpeedDialog(speedDialogState, settingState)
-
-  val lyricDialogState = rememberDialogState()
-
-  var checkLyricTip by rememberSaveable { mutableStateOf(false) }
-  if (checkLyricTip) {
-    settingVM.lyricPrefs.tipShown = true
-    ShowLyricTipDialog {
-      lyricDialogState.show()
-    }
-  }
-
-  var order by settingVM.lyricPrefs.sp.delegate(
-    "${LyricPrefs.KEY_SONG_PREFIX}${LyricSearcher.getStorageKey(song)}",
-    LyricOrder.Def.toString()
-  )
-
-  val launcher =
-    rememberLauncherForActivityResult(contract = object : ActivityResultContracts.GetContent() {
-      override fun createIntent(context: Context, input: String): Intent {
-        val intent = super.createIntent(context, input)
-        return intent
-      }
-    }) {
-      if (it != null) {
-        sendLocalBroadcast(
-          Intent(ACTION_LYRIC)
-            .putExtra(EXTRA_LYRIC, CHANGE_LYRIC)
-            .putExtra(EXTRA_LYRIC_URI, it)
-        )
-      } else {
-        MessageNotifier.show(R.string.no_lrc)
-      }
-    }
-  LyricSettingDialog(
-    lyricDialogState,
-    order,
-    onSaveLyric = {
-      if (it == LyricOrder.Manual) {
-        try {
-          // 这里用text/plain，避免某些机型找不到activity
-          launcher.launch("text/plain")
-        } catch (_: Exception) {
-          MessageNotifier.show(R.string.activity_not_found_tip)
-        }
-      } else {
-        order = it.toString()
-        sendLocalBroadcast(Intent(ACTION_LYRIC).putExtra(EXTRA_LYRIC, CHANGE_LYRIC))
-      }
-    })
 
   DropdownMenu(
     modifier = Modifier.wrapContentSize(Alignment.TopEnd),
@@ -233,13 +187,8 @@ fun PlayingDropDownMenu(
               }
             }
 
-            R.string.lyric -> {
-              if (settingVM.lyricPrefs.tipShown) {
-                lyricDialogState.show()
-              } else {
-                checkLyricTip = true
-              }
-            }
+            R.string.player_dress_title -> onDress()
+            R.string.lyric -> onLyrics()
 
             R.string.speed -> {
               speedDialogState.show()
@@ -268,6 +217,68 @@ fun PlayingDropDownMenu(
     },
     onDismiss = tagPanelVM::dismiss
   )
+}
+
+@Composable
+internal fun rememberLyricPicker(song: Song): () -> Unit {
+  if (!song.valid()) return {}
+  val settingVM = settingViewModel
+  val lyricDialogState = rememberDialogState()
+
+  var checkLyricTip by rememberSaveable { mutableStateOf(false) }
+  if (checkLyricTip) {
+    settingVM.lyricPrefs.tipShown = true
+    ShowLyricTipDialog {
+      lyricDialogState.show()
+    }
+  }
+
+  var order by settingVM.lyricPrefs.sp.delegate(
+    "${LyricPrefs.KEY_SONG_PREFIX}${LyricSearcher.getStorageKey(song)}",
+    LyricOrder.Def.toString()
+  )
+
+  val launcher =
+    rememberLauncherForActivityResult(contract = object : ActivityResultContracts.GetContent() {
+      override fun createIntent(context: Context, input: String): Intent {
+        val intent = super.createIntent(context, input)
+        return intent
+      }
+    }) {
+      if (it != null) {
+        sendLocalBroadcast(
+          Intent(ACTION_LYRIC)
+            .putExtra(EXTRA_LYRIC, CHANGE_LYRIC)
+            .putExtra(EXTRA_LYRIC_URI, it)
+        )
+      } else {
+        MessageNotifier.show(R.string.no_lrc)
+      }
+    }
+  LyricSettingDialog(
+    lyricDialogState,
+    order,
+    onSaveLyric = {
+      if (it == LyricOrder.Manual) {
+        try {
+          // 这里用text/plain，避免某些机型找不到activity
+          launcher.launch("text/plain")
+        } catch (_: Exception) {
+          MessageNotifier.show(R.string.activity_not_found_tip)
+        }
+      } else {
+        order = it.toString()
+        sendLocalBroadcast(Intent(ACTION_LYRIC).putExtra(EXTRA_LYRIC, CHANGE_LYRIC))
+      }
+    })
+
+  return {
+    if (settingVM.lyricPrefs.tipShown) {
+      lyricDialogState.show()
+    } else {
+      checkLyricTip = true
+    }
+  }
 }
 
 @Composable
@@ -343,7 +354,7 @@ private fun LyricSettingDialog(
 }
 
 @Composable
-private fun LyricFontScaleDialog(state: DialogState) {
+internal fun LyricFontScaleDialog(state: DialogState) {
   val settingVM = settingViewModel
 
   NormalDialog(

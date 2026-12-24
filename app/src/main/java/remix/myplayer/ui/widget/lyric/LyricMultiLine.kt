@@ -7,6 +7,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -24,15 +28,17 @@ fun LyricMultiLine(
   unSungColor: Color,
   fontSize: TextUnit,
   progress: Double?,
-  line: LyricLine?
+  line: LyricLine?,
+  align: TextAlign = TextAlign.Center,
+  weight: FontWeight = FontWeight.Normal
 ) {
   val textMeasurer = rememberTextMeasurer()
   val content = (line?.content ?: "").ifBlank { ELLIPSIS }
-  val baseStyle = TextStyle(fontSize = fontSize, textAlign = TextAlign.Center)
+  val baseStyle = TextStyle(fontSize = fontSize, textAlign = align, fontWeight = weight)
   val isPerWord = line is PerWordLyricLine
 
   Layout(
-    modifier = Modifier.drawBehind {
+    modifier = Modifier.semantics { text = AnnotatedString(content) }.drawBehind {
       if (content.isEmpty()) return@drawBehind
 
       val measureConstraints = Constraints.fixedWidth(size.width.toInt())

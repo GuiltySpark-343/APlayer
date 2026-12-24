@@ -1,0 +1,17 @@
+<resources>
+  <string name="player_dress">装扮</string>
+  <string name="player_dress_title">播放页装扮</string>
+  <string name="player_dress_preview">即时预览</string>
+  <string name="player_lyrics">歌词</string>
+  <string name="player_cover">返回封面</string>
+  <string name="player_current_line">回到当前</string>
+  <string name="player_find_lyrics">找歌词</string>
+  <string name="player_unfavorite">取消收藏</string>
+  <string name="player_archive">收藏年册</string>
+  <string name="player_stamp">收藏</string>
+  <string name="player_show_cover">歌曲封面</string>
+  <string name="player_back">收起播放页</string>
+  <string name="player_more">更多操作</string>
+  <string name="player_seek_line">从 %1$s 播放</string>
+  <string name="player_font">Aa</string>
+</resources>
