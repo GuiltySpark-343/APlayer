@@ -184,7 +184,7 @@ internal fun RestoreSheet(plan: SyncPlan, close: () -> Unit, restore: (Set<Strin
 internal fun AddedSheet(ui: SyncUi, close: () -> Unit, play: (Song) -> Unit) {
   val songs = ui.songs.associateBy { it.id }
   SheetFrame(R.string.sync_additions, close) {
-    items(ui.result?.additions.orEmpty().filter { it.source.kind == "audio" }) { item ->
+    items((ui.result?.additions ?: ui.history.additions).filter { it.source.kind == "audio" }) { item ->
       val song = songs[item.local.mediaId]
       Column(
         Modifier.fillMaxWidth().clickable(enabled = song != null) { song?.let(play) }.padding(vertical = 12.dp)

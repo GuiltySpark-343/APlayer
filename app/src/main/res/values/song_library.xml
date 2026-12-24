@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="library_years">Browse by year</string>
+  <string name="library_full">Full library</string>
+  <string name="library_all">All</string>
+  <string name="library_favorites">Favorites</string>
+  <string name="library_recent">Recent sync</string>
+  <string name="library_pin">Pin %1$s</string>
+  <string name="library_unpin">Unpin %1$s</string>
+  <string name="library_clear">Clear filters</string>
+  <string name="library_expand">Show filters</string>
+  <string name="library_collapse">Hide filters</string>
+  <string name="library_grid">Cover grid</string>
+  <string name="library_list">Song list</string>
+  <string name="library_no_matches">No matching songs</string>
+  <string name="library_recent_empty">Songs from the last sync that added music to this phone will appear here.</string>
+  <string name="library_current_hidden">The current song is outside these filters.</string>
+</resources>

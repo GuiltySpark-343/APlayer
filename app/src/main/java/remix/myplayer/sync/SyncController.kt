@@ -45,7 +45,7 @@ internal class SyncController @Inject constructor(
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val client = LanClient()
   private val network = HomeNetwork(context)
-  private val storage = SyncState(context)
+  private val storage = settings.syncState
   private val state = MutableStateFlow(SyncUi())
   val ui = state.asStateFlow()
   private var active: Job? = null
@@ -226,7 +226,7 @@ internal class SyncController @Inject constructor(
     } finally {
       settings.syncMedia.notifyChanged()
     }
-    val visible = visibleSongs(history)
+    val visible = storage.visibleImports(state.value.connection, history, songs::allSongs)
     state.update {
       it.copy(history = history, songs = visible, preview = null,
         result = it.result?.copy(waiting = history.indexing.size, additions = history.additions))
@@ -238,7 +238,7 @@ internal class SyncController @Inject constructor(
   ) {
     try {
       val result = engine.transfer(inspection, mode, ids)
-      val visible = visibleSongs(state.value.history)
+      val visible = storage.visibleImports(state.value.connection, state.value.history, songs::allSongs)
       state.update { it.copy(result = result, songs = visible, preview = null, error = null) }
     } catch (e: Exception) {
       if (inspection.history != state.value.history || (e is SyncProblem && e.reason == "check_again")) {
@@ -247,15 +247,6 @@ internal class SyncController @Inject constructor(
       throw e
     } finally {
       if (inspection.history != state.value.history) settings.syncMedia.notifyChanged()
-    }
-  }
-
-  private fun visibleSongs(history: SyncHistory): List<remix.myplayer.data.model.audio.Song> {
-    val entries = history.additions.filter { it.source.kind == "audio" }.associateBy { it.local.mediaId }
-    if (entries.isEmpty()) return emptyList()
-    return songs.allSongs().filter { song ->
-      val entry = entries[song.id] ?: return@filter false
-      song.size == entry.source.size && (entry.local.absolutePath == null || entry.local.absolutePath == song.data)
     }
   }
 

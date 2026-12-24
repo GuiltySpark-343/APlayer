@@ -182,6 +182,10 @@ private fun SyncContent(ui: SyncUi, controller: SyncController, modifier: Modifi
             if (action.transfers) OutlinedButton(onClick = { check(false) }, modifier = Modifier.fillMaxWidth()) {
               Text(stringResource(R.string.sync_check_only))
             }
+            if (ui.result == null && ui.songs.isNotEmpty()) {
+              // Indexing can complete after the activity or process that performed the sync is gone.
+              TextButton(onClick = { sheet = Sheet.ADDITIONS }) { Text(stringResource(R.string.sync_additions)) }
+            }
             if (ui.result == null && history.pendingCount > 0) {
               Hint(stringResource(R.string.sync_waiting, history.pendingCount))
               TextButton(onClick = controller::refreshIndex) { Text(stringResource(R.string.sync_refresh)) }

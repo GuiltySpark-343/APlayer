@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="library_years">按年收藏</string>
+  <string name="library_full">完整曲库</string>
+  <string name="library_all">全部</string>
+  <string name="library_favorites">已收藏</string>
+  <string name="library_recent">最近同步</string>
+  <string name="library_pin">置顶 %1$s</string>
+  <string name="library_unpin">取消置顶 %1$s</string>
+  <string name="library_clear">清除筛选</string>
+  <string name="library_expand">展开筛选</string>
+  <string name="library_collapse">收起筛选</string>
+  <string name="library_grid">封面网格</string>
+  <string name="library_list">歌曲列表</string>
+  <string name="library_no_matches">没有符合筛选条件的歌曲</string>
+  <string name="library_recent_empty">这里会显示最近一次同步到手机并成功入库的新增歌曲。</string>
+  <string name="library_current_hidden">当前播放的歌曲不在筛选结果中</string>
+</resources>

@@ -1,0 +1,170 @@
+package remix.myplayer.sync
+
+import android.util.AtomicFile
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import remix.myplayer.data.model.audio.Song
+
+// Windows File.renameTo refuses to replace an existing file. Keep Android's replace semantics for Robolectric.
+@Implements(AtomicFile::class)
+class AtomicReplace {
+  companion object {
+    @JvmStatic @Implementation
+    fun rename(source: File, destination: File) {
+      Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+  }
+}
+
+@Config(shadows = [AtomicReplace::class])
+class RecentImportsTest : SyncAndroidTest() {
+  private val context get() = RuntimeEnvironment.getApplication()
+  private val box = object : SecretBox {
+    override fun seal(secret: String) = secret.reversed().toByteArray()
+    override fun open(data: ByteArray) = data.decodeToString().reversed()
+  }
+  private val computer = Computer(Endpoint("192.168.1.7", 47321, "host.local", "pin"), "home", "device", "test-secret")
+  private val current = SyncConnection(computer, "content://example/music")
+  private val a = music("2019/a.mp3")
+  private val b = music("2024/b.mp3")
+  private val one = entry(a, 11)
+  private val two = entry(b, 12)
+  private val first = setOf(ImportedSong(11, "/music/2019/a.mp3", 16))
+  private val second = setOf(ImportedSong(12, "/music/2024/b.mp3", 16))
+  private val library = listOf(song(11, "/music/2019/a.mp3"), song(12, "/music/2024/b.mp3"))
+
+  private fun store() = SyncState(context, box)
+  private fun entry(file: SyncFile, id: Long?) =
+    ImportEntry(file, Published(file.relativePath, "content://example/${file.id}", id, "/music/${file.relativePath}"))
+  private fun song(id: Long, path: String, size: Long = 16) =
+    Song.Local(id, "test", "test", "album", 1, "artist", 2, 180_000, path, size, "", "", "", 0)
+  private fun completed(vararg entries: ImportEntry) =
+    SyncHistory(additions = entries.toList()).record(entries.map { it.source }, true)
+
+  @Test fun onlyVisibleIndexedDownloadsAreSavedAndLaterIndexingCompletesTheBatch() = runBlocking {
+    val store = store()
+    store.remember(current)
+    val pending = entry(b, null)
+    val history = completed(one, pending, entry(words(a), 12)).copy(indexing = listOf(pending))
+    assertEquals(listOf(11L), store.visibleImports(current, history) { library }.map { it.id })
+    assertEquals(first, store().recentImports.first())
+    assertEquals(library, store.visibleImports(current, completed(one, two)) { library })
+    assertEquals(first + second, store().recentImports.first())
+    store.visibleImports(current, completed(two)) { library }
+    assertEquals(second, store().recentImports.first())
+    assertFalse(context.noBackupFilesDir.walk().any { it.isFile && it.readText().contains(computer.token) })
+    assertTrue(context.databaseList().isEmpty())
+  }
+
+  @Test fun failedCancelledUploadOnlyLyricsOnlyAndZeroBatchesKeepThePreviousReceiptAfterRestart() = runBlocking {
+    val store = store()
+    store.remember(current)
+    store.visibleImports(current, completed(one)) { library }
+    val invalid = listOf(
+      completed(two).copy(interrupted = true),
+      completed(two).copy(problem = "check_again", interrupted = true),
+      completed(two).copy(problem = "cancelled"),
+      completed(two).copy(initialized = false),
+      completed(two).copy(indexing = listOf(two)),
+      completed(two).copy(publishing = two),
+      completed(two).copy(audio = emptySet()),
+      completed(entry(words(b), 12)),
+      completed().record(listOf(b), true),
+      completed()
+    )
+    for (history in invalid) {
+      store.write(current, history)
+      assertTrue(store.visibleImports(current, history) { library }.isEmpty())
+      assertEquals(first, store().recentImports.first())
+    }
+    val task = launch {
+      store.visibleImports(current, completed(two)) {
+        cancel(CancellationException("stop during local query"))
+        library
+      }
+    }
+    task.join()
+    assertTrue(task.isCancelled)
+    assertEquals(first, store().recentImports.first())
+  }
+
+  @Test fun missingMediaIdPathOrLibraryMatchNeverReplacesThePreviousSnapshot() = runBlocking {
+    val store = store()
+    store.remember(current)
+    store.visibleImports(current, completed(one)) { library }
+    val invalid = listOf(
+      entry(b, null), entry(b, -1), two.copy(local = two.local.copy(absolutePath = null)),
+      two.copy(local = two.local.copy(absolutePath = "/other/b.mp3"))
+    )
+    invalid.forEach { assertTrue(store.visibleImports(current, completed(it)) { library }.isEmpty()) }
+    store.visibleImports(current, completed(two)) { emptyList() }
+    store.visibleImports(current, completed(two)) { listOf(song(12, "/music/2024/b.mp3", 15)) }
+    store.visibleImports(current, completed(two)) { listOf(song(99, "/music/2024/b.mp3")) }
+    assertEquals(first, store().recentImports.first())
+  }
+
+  @Test fun anOpenLibraryObservesNewMusicTreeSwitchAndUnpairWithoutRelaunch() = runBlocking {
+    val store = store()
+    store.remember(current)
+    val updates = Channel<Set<ImportedSong>>(Channel.UNLIMITED)
+    val watch = launch { store.recentImports.collect { updates.send(it) } }
+    try {
+      withTimeout(5000) {
+        assertTrue(updates.receive().isEmpty())
+        store.visibleImports(current, completed(one)) { library }
+        assertEquals(first, updates.receive())
+        store.remember(current.copy(tree = "content://example/other"))
+        assertTrue(updates.receive().isEmpty())
+        store.remember(current)
+        assertEquals(first, updates.receive())
+        store.forget(current)
+        assertTrue(updates.receive().isEmpty())
+      }
+    } finally {
+      watch.cancel()
+    }
+  }
+
+  @Test fun activeServerDeviceAndTreeAreIsolatedAndUnpairRemovesOnlyThisComputer() = runBlocking {
+    val store = store()
+    store.remember(current)
+    store.visibleImports(current, completed(one)) { library }
+    val other = current.copy(computer = computer.copy(libraryId = "other"))
+    val folder = current.copy(tree = "content://example/elsewhere")
+    for (target in listOf(other, folder, current.copy(computer = computer.copy(deviceId = "other")),
+      current.copy(computer = computer.copy(endpoint = computer.endpoint.copy(sha256 = "other"))))) {
+      store.remember(target)
+      assertEquals(target, store.connection())
+      assertTrue(store.recentImports.first().isEmpty())
+      store.visibleImports(target, completed(two)) { library }
+      assertEquals(second, store().recentImports.first())
+    }
+    store.remember(current.copy(computer = computer.copy(endpoint = computer.endpoint.copy(address = "192.168.1.8"))))
+    assertEquals(first, store.recentImports.first())
+    store.forget(current)
+    assertTrue(store.recentImports.first().isEmpty())
+    for (target in listOf(current, folder)) {
+      store.remember(target)
+      assertTrue(store().recentImports.first().isEmpty())
+    }
+    store.remember(other)
+    assertEquals(second, store().recentImports.first())
+  }
+}

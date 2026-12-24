@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -43,6 +45,9 @@ import remix.myplayer.service.MusicEventCallback
 import remix.myplayer.service.MusicService
 import remix.myplayer.ui.dialog.DialogState
 import remix.myplayer.ui.nav.MessageNotifier
+import remix.myplayer.ui.screen.library.LibraryBrowser
+import remix.myplayer.ui.screen.library.LibraryCatalog
+import remix.myplayer.ui.screen.library.LibraryPage
 import remix.myplayer.util.PermissionUtil
 import remix.myplayer.util.ext.checkWorkerThread
 import timber.log.Timber
@@ -81,6 +86,15 @@ class LibraryViewModel @Inject constructor(
 
   val playLists = playListRepo.allPlayLists()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  internal val browser = LibraryBrowser(context)
+  // Keep the active pairing and any background imports current while Settings covers the Songs tab.
+  internal val songPage = combine(
+    songs.map(::LibraryCatalog), browser.filter, playLists, settingPrefs.syncState.recentImports, browser.pinned
+  ) { catalog, filter, lists, imports, pins ->
+    catalog.browse(filter, lists, imports, pins)
+  }.flowOn(Dispatchers.Default)
+    .stateIn(viewModelScope, SharingStarted.Lazily, LibraryPage())
 
   private val _folders = MutableStateFlow<List<Folder>>(emptyList())
   val folders: StateFlow<List<Folder>> = _folders.asStateFlow()

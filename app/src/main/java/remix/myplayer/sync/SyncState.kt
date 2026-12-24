@@ -5,7 +5,12 @@ import android.util.AtomicFile
 import android.util.Base64
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -19,12 +24,55 @@ internal class SyncState(context: Context, private val box: SecretBox = DeviceBo
 
   @Serializable private data class Account(val secured: Computer?, val tree: String?)
 
+  private val importsVersion = MutableStateFlow(0L)
+  val recentImports = importsVersion.map { currentImports() }.flowOn(Dispatchers.IO)
+
+  private fun keyOf(vararg parts: String) = MessageDigest.getInstance("SHA-256")
+    .digest(parts.joinToString("\n").toByteArray()).joinToString("") { "%02x".format(it) }
+
   private fun SyncConnection.history(): AtomicFile {
     val id = computer ?: throw SyncProblem("pair_lost")
-    val key = listOf(id.libraryId, id.deviceId, tree ?: throw SyncProblem("invalid_tree")).joinToString("\n")
-    val name = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
-      .joinToString("") { "%02x".format(it) }
+    val name = keyOf(id.libraryId, id.deviceId, tree ?: throw SyncProblem("invalid_tree"))
     return AtomicFile(File(folder, "history-$name.json"))
+  }
+
+  // One file per pairing, with an independent receipt for each granted tree. Address changes are harmless.
+  private fun Computer.receipts(): AtomicFile {
+    val key = keyOf(endpoint.sha256, libraryId, deviceId)
+    return AtomicFile(File(folder, "imports-$key.json"))
+  }
+
+  private fun AtomicFile.readReceipts(): Map<String, Set<ImportedSong>> = try {
+    json.decodeFromString(readFully().decodeToString())
+  } catch (_: Exception) {
+    emptyMap()
+  }
+
+  @Synchronized
+  private fun currentImports(): Set<ImportedSong> {
+    // Reading a library filter needs only the pairing identity. Never unlock the account token here.
+    val saved = try {
+      json.decodeFromString<Account>(account.readFully().decodeToString())
+    } catch (_: Exception) {
+      return emptySet()
+    }
+    val tree = saved.tree ?: return emptySet()
+    return saved.secured?.receipts()?.readReceipts()?.get(tree).orEmpty()
+  }
+
+  @Synchronized
+  fun rememberImports(connection: SyncConnection, tracks: Set<ImportedSong>) {
+    val file = connection.computer?.receipts() ?: return
+    val tree = connection.tree ?: return
+    if (tracks.isEmpty()) return
+    val previous = file.readReceipts()
+    if (previous[tree] == tracks) return
+    try {
+      persist(file, json.encodeToString(previous + (tree to tracks)))
+      importsVersion.value++
+    } catch (_: IOException) {
+      // An unavailable display cache must not turn a completed sync into a retry.
+    }
   }
 
   fun connection(): SyncConnection = try {
@@ -39,11 +87,13 @@ internal class SyncState(context: Context, private val box: SecretBox = DeviceBo
     throw SyncProblem("pair_lost")
   }
 
+  @Synchronized
   fun remember(connection: SyncConnection) {
     val safe = connection.computer?.let {
       it.copy(token = Base64.encodeToString(box.seal(it.token), Base64.NO_WRAP))
     }
     persist(account, json.encodeToString(Account(safe, connection.tree)))
+    importsVersion.value++
   }
 
   fun read(connection: SyncConnection): SyncHistory {
@@ -61,8 +111,11 @@ internal class SyncState(context: Context, private val box: SecretBox = DeviceBo
     persist(connection.history(), json.encodeToString(history))
   }
 
+  @Synchronized
   fun forget(connection: SyncConnection) {
     account.delete()
+    connection.computer?.receipts()?.delete()
+    importsVersion.value++
     if (connection.computer != null && connection.tree != null) connection.history().delete()
   }
 

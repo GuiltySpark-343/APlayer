@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import remix.myplayer.helper.LanguageHelper.AUTO
 import remix.myplayer.helper.SortOrder
 import remix.myplayer.sync.SyncMedia
+import remix.myplayer.sync.SyncState
 import remix.myplayer.util.Constants.MB
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -32,6 +33,7 @@ class SettingPrefs @Inject constructor(
 ) : AbstractPref(context, PrefKeys.Setting.NAME) {
 
   internal val syncMedia by lazy { SyncMedia(context) }
+  internal val syncState by lazy { SyncState(context) }
 
   var firstLoad by PrefsDelegate(sp, PrefKeys.Setting.FIRST_LOAD, true)
 

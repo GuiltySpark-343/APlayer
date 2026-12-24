@@ -136,7 +136,7 @@ fun MultiSelectBar(
             onClick = {
               scope.launch {
                 val allModels = when (mainVM.multiSelectState.value.where) {
-                  MultiSelectState.Where.Song -> libraryVM.songs.value
+                  MultiSelectState.Where.Song -> libraryVM.songPage.value.songs
                   MultiSelectState.Where.Album -> libraryVM.albums.value
                   MultiSelectState.Where.Artist -> libraryVM.artists.value
                   MultiSelectState.Where.Genre -> libraryVM.genres.value

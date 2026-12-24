@@ -1,6 +1,7 @@
 package remix.myplayer.ui.widget.library.list
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -17,13 +18,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import remix.myplayer.data.model.audio.APlayerModel
+import remix.myplayer.data.model.audio.Song
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.common.TextSecondary
 import remix.myplayer.ui.widget.library.GlideCover
 import remix.myplayer.ui.widget.popup.LibraryItemPopupButton
+import remix.myplayer.ui.widget.popup.SongPopupButton
 
 @Composable
 fun GridItem(
@@ -32,6 +36,7 @@ fun GridItem(
   text2: String? = null,
   selected: Boolean,
   popupEnabled: Boolean = true,
+  playing: Boolean = false,
   onClick: () -> Unit,
   onLongClick: () -> Unit
 ) {
@@ -47,7 +52,8 @@ fun GridItem(
         onClick = { onClick() },
         onLongClick = { onLongClick() }
       )
-      .background(if (selected) theme.select else if (theme.isClassic) theme.mainBackground else theme.surface)
+      .background(if (selected || playing) theme.select else if (theme.isClassic) theme.mainBackground else theme.surface)
+      .then(if (model is Song && selected) Modifier.border(2.dp, theme.highlight, theme.cardShape) else Modifier)
   ) {
     GlideCover(
       modifier = Modifier
@@ -69,13 +75,21 @@ fun GridItem(
           .weight(1f),
         verticalArrangement = Arrangement.Center
       ) {
-        TextPrimary(text = text1, fontSize = theme.bodySize)
+        TextPrimary(
+          text = text1, fontSize = theme.bodySize,
+          color = if (playing) theme.highlight else theme.textPrimary,
+          fontWeight = if (playing) FontWeight.Bold else FontWeight.Normal
+        )
         if (text2 != null) {
           TextSecondary(text2, fontSize = theme.captionSize)
         }
       }
 
-      LibraryItemPopupButton(model = model, enabled = popupEnabled)
+      if (model is Song) {
+        SongPopupButton(song = model, parent = model, enabled = popupEnabled)
+      } else {
+        LibraryItemPopupButton(model = model, enabled = popupEnabled)
+      }
     }
   }
 }
