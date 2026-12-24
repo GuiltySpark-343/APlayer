@@ -2,11 +2,11 @@ package remix.myplayer.ui.screen.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,10 +25,7 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -38,13 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
@@ -54,6 +49,7 @@ import remix.myplayer.R
 import remix.myplayer.data.model.misc.Library
 import remix.myplayer.ui.dialog.CreatePlayListDialog
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.Skin
 import remix.myplayer.ui.widget.app.BottomBar
 import remix.myplayer.ui.widget.app.Drawer
 import remix.myplayer.ui.widget.app.FAButton
@@ -200,25 +196,40 @@ private fun HomeContent(
   val scope = rememberCoroutineScope()
   val scrollToCurrentEvent = remember { MutableSharedFlow<Unit>() }
 
-  Column(modifier = Modifier.padding(contentPadding)) {
+  val theme = LocalTheme.current
+  val filled = theme.skin in listOf(Skin.FLOW, Skin.MEMO, Skin.PULSE, Skin.POP)
+  val backdrop = if (theme.skin == Skin.FLOW && !theme.isBlack) {
+    Modifier.background(Brush.verticalGradient(listOf(theme.selection, theme.mainBackground)))
+  } else Modifier
+  Column(modifier = Modifier.padding(contentPadding).then(backdrop)) {
     ScrollableTabRow(
       selectedTabIndex = pagerState.currentPage,
       indicator = { tabPositions ->
-        TabRowDefaults.SecondaryIndicator(
-          modifier = Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
-          height = 3.dp,
-          color = LocalTheme.current.primaryReverse
-        )
+        if (!filled) {
+          TabRowDefaults.SecondaryIndicator(
+            modifier = Modifier.tabIndicatorOffset(tabPositions[pagerState.currentPage]),
+            height = if (theme.isClassic) 3.dp else 2.dp,
+            color = if (theme.isClassic) theme.barContent else theme.highlight
+          )
+        }
       },
-      edgePadding = 0.dp,
-      containerColor = LocalTheme.current.primary
+      edgePadding = if (theme.isClassic) 0.dp else 8.dp,
+      containerColor = theme.barBackground,
+      divider = {}
     ) {
       libraries.forEachIndexed { index, library ->
-        val theme = LocalTheme.current
+        val selected = pagerState.currentPage == index
         var lastClickTime by remember { mutableLongStateOf(0L) }
 
         Tab(
-          selected = pagerState.currentPage == index,
+          selected = selected,
+          modifier = if (filled) {
+            Modifier.padding(horizontal = 3.dp, vertical = 5.dp)
+              .background(if (selected) theme.accent else Color.Transparent, theme.controlShape)
+              .then(if (theme.skin == Skin.PULSE || (selected && theme.skin == Skin.POP)) {
+                Modifier.border(1.dp, theme.outline, theme.controlShape)
+              } else Modifier)
+          } else Modifier,
           onClick = {
             val currentTime = System.currentTimeMillis()
             if (currentTime - lastClickTime < 300) {
@@ -230,11 +241,18 @@ private fun HomeContent(
             lastClickTime = currentTime
             scope.launch { pagerState.animateScrollToPage(index) }
           },
-          text = { Text(stringResource(library.stringRes), maxLines = 1) },
-          selectedContentColor = theme.primaryReverse,
-          unselectedContentColor = colorResource(
-            if (theme.isPrimaryCloseToWhite) R.color.dark_normal_tab_text_color else R.color.light_normal_tab_text_color
-          )
+          text = {
+            Text(
+              stringResource(library.stringRes), maxLines = 1,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            )
+          },
+          selectedContentColor = when {
+            theme.isClassic -> theme.barContent
+            filled -> theme.onAccent
+            else -> theme.highlight
+          },
+          unselectedContentColor = if (theme.isClassic) theme.barContent else theme.textSecondary
         )
       }
     }

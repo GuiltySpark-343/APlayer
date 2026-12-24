@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -147,7 +146,7 @@ fun TagEditScreen(backStackEntry: NavBackStackEntry) {
       Box(
         modifier = Modifier
           .size(48.dp)
-          .background(color = LocalTheme.current.secondary, shape = CircleShape)
+          .background(color = LocalTheme.current.accent, shape = LocalTheme.current.controlShape)
           .clickableWithoutRipple {
             tagEditVM.saveTagEdit(activity)
             exitTagEdit()
@@ -157,7 +156,7 @@ fun TagEditScreen(backStackEntry: NavBackStackEntry) {
         Icon(
           painterResource(R.drawable.ic_save_white_24dp),
           contentDescription = "CustomSortSave",
-          tint = Color.White
+          tint = LocalTheme.current.onAccent
         )
       }
     },

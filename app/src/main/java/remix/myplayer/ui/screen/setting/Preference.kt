@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -16,11 +17,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import remix.myplayer.R
@@ -51,7 +53,7 @@ fun ThemePreference(title: String, content: String, primary: Boolean = true, onC
   Preference(onClick = onClick, title, content) {
     Box(modifier = Modifier
       .size(32.dp)
-      .background(if (primary) LocalTheme.current.primary else LocalTheme.current.secondary,
+      .background(if (primary) LocalTheme.current.classicPrimary else LocalTheme.current.classicSecondary,
         CircleShape))
   }
 }
@@ -70,7 +72,8 @@ fun SwitchPreference(
       modifier = Modifier.scale(0.9f),
       checked = checked,
       colors = SwitchDefaults.colors().copy(
-        checkedTrackColor = LocalTheme.current.secondary,
+        checkedTrackColor = LocalTheme.current.accent,
+        checkedThumbColor = LocalTheme.current.onAccent,
         uncheckedTrackColor = Color.Transparent
       ),
       onCheckedChange = {
@@ -87,14 +90,17 @@ fun Preference(
   leading: (@Composable (() -> Unit))? = null,
   trailing: (@Composable (() -> Unit))? = null
 ) {
+  val theme = LocalTheme.current
+  val panel = if (theme.isClassic) Modifier.background(theme.mainBackground) else {
+    Modifier.padding(horizontal = 12.dp, vertical = 3.dp).clip(theme.cardShape).background(theme.surface)
+  }
   Row(
     modifier = Modifier
       .fillMaxWidth()
       .wrapContentHeight()
-      .clickWithRipple(false) {
-        onClick()
-      }
-      .background(color = LocalTheme.current.mainBackground, shape = RectangleShape)
+      .then(panel)
+      .clickWithRipple(false) { onClick() }
+      .heightIn(min = 48.dp)
       .padding(horizontal = 16.dp, vertical = 10.dp),
     verticalAlignment = Alignment.CenterVertically) {
     leading?.invoke()
@@ -105,7 +111,11 @@ fun Preference(
         .weight(1f),
       verticalArrangement = Arrangement.Center
     ) {
-      TextPrimary(title, modifier = Modifier.padding(bottom = 4.dp), fontSize = 16.sp)
+      TextPrimary(
+        title, modifier = Modifier.padding(bottom = 4.dp), maxLine = Int.MAX_VALUE,
+        fontSize = if (theme.isClassic) 16.sp else theme.bodySize,
+        fontWeight = if (theme.isClassic) FontWeight.Normal else FontWeight.SemiBold
+      )
       if (content != null) {
         TextSecondary(content, fontSize = 14.sp, maxLine = Int.MAX_VALUE)
       }

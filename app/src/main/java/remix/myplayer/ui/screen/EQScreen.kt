@@ -149,7 +149,8 @@ fun EQScreen(backStackEntry: NavBackStackEntry) {
             modifier = Modifier.scale(0.8f),
             checked = enableEq,
             colors = SwitchDefaults.colors().copy(
-              checkedTrackColor = LocalTheme.current.secondary,
+              checkedTrackColor = LocalTheme.current.accent,
+              checkedThumbColor = LocalTheme.current.onAccent,
               uncheckedTrackColor = Color.Transparent
             ),
             onCheckedChange = { checked ->
@@ -247,7 +248,7 @@ fun EQScreen(backStackEntry: NavBackStackEntry) {
         Text(
           stringResource(R.string.reset),
           textAlign = TextAlign.Center,
-          color = Color.White
+          color = LocalTheme.current.primaryReverse
         )
       }
     }

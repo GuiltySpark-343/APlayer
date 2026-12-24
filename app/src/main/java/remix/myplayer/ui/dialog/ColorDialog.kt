@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -93,7 +94,8 @@ fun ColorDialog(
             modifier = Modifier.width(IntrinsicSize.Min),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
             interactionSource = interactionSource,
-            textStyle = TextStyle(fontSize = 18.sp)
+            cursorBrush = SolidColor(theme.highlight),
+            textStyle = TextStyle(fontSize = 18.sp, color = theme.textPrimary)
           ) { innerTextField ->
             TextFieldDefaults.DecorationBox(
               value = text,

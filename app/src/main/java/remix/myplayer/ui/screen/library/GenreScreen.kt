@@ -2,7 +2,6 @@ package remix.myplayer.ui.screen.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -17,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import remix.myplayer.R
 import remix.myplayer.data.prefs.SettingPrefs
@@ -77,7 +75,6 @@ fun GenreScreen() {
           genre.id
         }) { _, genre ->
           ListItem(
-            modifier = Modifier.height(64.dp),
             model = genre,
             text1 = genre.genre,
             selected = selectedIds.contains(genre.getKey()),

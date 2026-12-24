@@ -1,99 +1,84 @@
 package remix.myplayer.ui.theme
 
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import remix.myplayer.data.prefs.ThemePrefs
-import remix.myplayer.data.prefs.ThemePrefs.Companion.FOLLOW_SYSTEM
 import javax.inject.Inject
 
 val LocalThemeController = compositionLocalOf<ThemeController> {
-  error("no controller provide")
+  error("no controller provided")
 }
 
 interface ThemeController {
-
   val appTheme: AppTheme
-
   var dark: String
-
   var black: Boolean
-
+  fun setAppearance(value: Appearance)
   fun onSystemThemeChanged(uiMode: Int)
-
   fun setColoredNaviBar(colored: Boolean)
-
   fun setPrimary(color: Color)
-
   fun setSecondary(color: Color)
 }
 
 class ThemeControllerImpl @Inject constructor(private val storage: ThemePrefs) : ThemeController {
+  private var uiMode = storage.context.resources.configuration.uiMode
 
-  private val _currentTheme: MutableState<AppTheme> = mutableStateOf(
-    AppTheme(
-      primary = Color(storage.primaryColor),
-      secondary = Color(storage.secondaryColor),
-      theme = storage.resolveTheme(storage.darkTheme, storage.blackTheme),
-      coloredNaviBar = storage.coloredNaviBar
-    )
+  private fun resolve(appearance: Appearance) = AppTheme(
+    classicPrimary = Color(storage.primaryColor),
+    classicSecondary = Color(storage.secondaryColor),
+    theme = storage.resolveTheme(appearance, uiMode),
+    coloredNaviBar = storage.coloredNaviBar,
+    appearance = appearance
   )
 
-  override val appTheme: AppTheme
-    get() = _currentTheme.value
+  override var appTheme by mutableStateOf(resolve(storage.appearance))
+    private set
 
-  override var dark: String = FOLLOW_SYSTEM
+  override fun setAppearance(value: Appearance) {
+    if (appTheme.appearance == value) return
+    storage.appearance = value
+    appTheme = resolve(value)
+  }
+
+  // These are the user's original color settings. Never save a preset over them.
+  override var dark: String
     get() = storage.darkTheme
     set(value) {
-      if (field == value) {
-        return
-      }
-      field = value
+      if (storage.darkTheme == value) return
       storage.darkTheme = value
-      _currentTheme.value = _currentTheme.value.copy(
-        theme = storage.resolveTheme(value, storage.blackTheme)
-      )
+      appTheme = resolve(appTheme.appearance)
     }
 
-  override var black: Boolean = false
+  override var black: Boolean
     get() = storage.blackTheme
     set(value) {
-      if (field == value) {
-        return
-      }
-      field = value
+      if (storage.blackTheme == value) return
       storage.blackTheme = value
-      _currentTheme.value = _currentTheme.value.copy(
-        theme = storage.resolveTheme(storage.darkTheme, value)
-      )
+      appTheme = resolve(appTheme.appearance)
     }
 
   override fun onSystemThemeChanged(uiMode: Int) {
-    if (storage.darkTheme != FOLLOW_SYSTEM) {
-      return
-    }
-    val resolved = storage.resolveTheme(storage.darkTheme, storage.blackTheme, uiMode)
-    if (_currentTheme.value.theme == resolved) {
-      return
-    }
-    _currentTheme.value = _currentTheme.value.copy(theme = resolved)
+    this.uiMode = uiMode
+    val mode = storage.resolveTheme(appTheme.appearance, uiMode)
+    if (mode != appTheme.theme) appTheme = appTheme.copy(theme = mode)
   }
 
   override fun setColoredNaviBar(colored: Boolean) {
     storage.coloredNaviBar = colored
-    _currentTheme.value = _currentTheme.value.copy(coloredNaviBar = colored)
+    appTheme = appTheme.copy(coloredNaviBar = colored)
   }
 
   override fun setPrimary(color: Color) {
     storage.primaryColor = color.toArgb()
-    _currentTheme.value = _currentTheme.value.copy(primary = color)
+    appTheme = appTheme.copy(classicPrimary = color)
   }
 
   override fun setSecondary(color: Color) {
     storage.secondaryColor = color.toArgb()
-    _currentTheme.value = _currentTheme.value.copy(secondary = color)
+    appTheme = appTheme.copy(classicSecondary = color)
   }
-
 }

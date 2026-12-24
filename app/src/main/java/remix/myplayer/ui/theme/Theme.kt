@@ -1,79 +1,104 @@
 package remix.myplayer.ui.theme
 
-import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
-  primary = Purple80,
-  secondary = PurpleGrey80,
-  tertiary = Pink80
-)
-
-private val LightColorScheme = lightColorScheme(
-  primary = Purple40,
-  secondary = PurpleGrey40,
-  tertiary = Pink40
-
-  /* Other default colors to override
-  background = Color(0xFFFFFBFE),
-  surface = Color(0xFFFFFBFE),
-  onPrimary = Color.White,
-  onSecondary = Color.White,
-  onTertiary = Color.White,
-  onBackground = Color(0xFF1C1B1F),
-  onSurface = Color(0xFF1C1B1F),
-  */
-)
-
 @Composable
-fun APlayerTheme(
-  darkTheme: Boolean = isSystemInDarkTheme(),
-  // Dynamic color is available on Android 12+
-  dynamicColor: Boolean = true,
-  content: @Composable () -> Unit
-) {
-//    val colorScheme = when {
-//        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-//            val context = LocalContext.current
-//            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-//        }
-//
-//        darkTheme -> DarkColorScheme
-//        else -> LightColorScheme
-//
-//    }.copy(
-//        surfaceContainer = Color(
-//            Theme.resolveColor(
-//                LocalContext.current,
-//                R.attr.background_color_main
-//            )
-//        ),
-//        primary = Color(ThemeStore.materialPrimaryColor)
-//    )
+fun APlayerTheme(content: @Composable () -> Unit) {
   val theme = LocalTheme.current
-  val colorScheme = lightColorScheme(
-    primary = theme.primary,
-    secondary = theme.secondary,
-  )
+  val colors = remember(theme) {
+    val scheme = if (theme.isLight) lightColorScheme() else darkColorScheme()
+    val secondary = theme.secondary.readableOn(theme.surface)
+    scheme.copy(
+      primary = theme.highlight,
+      onPrimary = theme.highlight.readableForeground(),
+      primaryContainer = theme.selection,
+      onPrimaryContainer = theme.textPrimary,
+      secondary = secondary,
+      onSecondary = secondary.readableForeground(),
+      secondaryContainer = theme.selection,
+      onSecondaryContainer = theme.textPrimary,
+      tertiary = theme.accent,
+      onTertiary = theme.onAccent,
+      background = theme.mainBackground,
+      onBackground = theme.textPrimary,
+      surface = theme.surface,
+      onSurface = theme.textPrimary,
+      surfaceVariant = theme.selection,
+      onSurfaceVariant = theme.textSecondary,
+      surfaceContainerLowest = theme.mainBackground,
+      surfaceContainerLow = theme.surface,
+      surfaceContainer = theme.surface,
+      surfaceContainerHigh = theme.surface,
+      surfaceContainerHighest = theme.selection,
+      surfaceTint = theme.highlight,
+      outline = theme.textSecondary,
+      outlineVariant = theme.outline
+    )
+  }
   val view = LocalView.current
-  if (!view.isInEditMode) {
+  val window = LocalActivity.current?.window
+  if (window != null && !view.isInEditMode) {
     SideEffect {
-      val window = (view.context as Activity).window
-//      window.statusBarColor = colorScheme.primary.toArgb()
-      WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = theme.isLight
+      @Suppress("DEPRECATION")
+      window.navigationBarColor = theme.navigationBar.toArgb()
+      WindowCompat.getInsetsController(window, view).apply {
+        isAppearanceLightStatusBars = theme.barBackground.readableForeground() == Color.Black
+        isAppearanceLightNavigationBars = theme.navigationBar.readableForeground() == Color.Black
+      }
     }
   }
 
-  MaterialTheme(
-    colorScheme = colorScheme,
-    typography = Typography,
-    content = content
-  )
+  val typography = remember(theme.skin) {
+    if (theme.isClassic) Typography else Typography.copy(
+      titleLarge = Typography.titleLarge.copy(fontFamily = theme.headingFont, fontSize = theme.titleSize),
+      titleMedium = Typography.titleMedium.copy(fontFamily = theme.headingFont),
+      bodyLarge = Typography.bodyLarge.copy(fontSize = theme.bodySize),
+      bodySmall = Typography.bodySmall.copy(fontSize = theme.captionSize)
+    )
+  }
+  val shapes = remember(theme.skin) {
+    if (theme.isClassic) Shapes()
+    else Shapes(small = theme.controlShape, medium = theme.cardShape, large = theme.cardShape)
+  }
+
+  MaterialTheme(colorScheme = colors, typography = typography, shapes = shapes, content = content)
+}
+
+/** Also paint behind gesture navigation where the system ignores navigationBarColor. */
+@Composable
+internal fun NavigationBarBackground(content: @Composable () -> Unit) {
+  val theme = LocalTheme.current
+  val insets = WindowInsets.navigationBars
+  Box(Modifier.fillMaxSize().drawWithContent {
+    drawContent()
+    if (theme.coloredNaviBar) {
+      val bottom = insets.getBottom(this).toFloat()
+      val left = insets.getLeft(this, layoutDirection).toFloat()
+      val right = insets.getRight(this, layoutDirection).toFloat()
+      if (bottom > 0) drawRect(theme.navigationBar, Offset(0f, size.height - bottom), Size(size.width, bottom))
+      if (left > 0) drawRect(theme.navigationBar, size = Size(left, size.height))
+      if (right > 0) drawRect(theme.navigationBar, Offset(size.width - right, 0f), Size(right, size.height))
+    }
+  }) {
+    content()
+  }
 }

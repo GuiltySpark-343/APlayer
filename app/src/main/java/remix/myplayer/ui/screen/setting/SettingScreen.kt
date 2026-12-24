@@ -17,6 +17,7 @@ import remix.myplayer.R
 import remix.myplayer.helper.EQHelper
 import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.RouteAbout
+import remix.myplayer.ui.nav.RouteAppearance
 import remix.myplayer.ui.nav.RouteAnnualReportStory
 import remix.myplayer.ui.nav.RouteLibrarySync
 import remix.myplayer.ui.nav.RouteSongTags
@@ -64,6 +65,7 @@ import remix.myplayer.ui.screen.setting.logic.playingscreen.PlayingScreenBackgro
 import remix.myplayer.ui.screen.setting.logic.playingscreen.PlayingScreenBottomLogic
 import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.widget.common.CommonAppBar
+import remix.myplayer.ui.widget.common.TextSecondary
 import remix.myplayer.viewmodel.mainViewModel
 
 @Composable
@@ -77,6 +79,8 @@ fun SettingScreen() {
     ) {
       item {
         val nav = LocalNavController.current
+
+        AppearanceEntry()
 
         ArrowPreference(R.string.annual_report) {
           nav.navigate(RouteAnnualReportStory)
@@ -149,7 +153,7 @@ private fun SettingCategoryPreference(
         modifier = Modifier.padding(end = 24.dp),
         painter = painterResource(iconRes),
         contentDescription = title,
-        tint = LocalTheme.current.primary
+        tint = LocalTheme.current.highlight
       )
     }
   )
@@ -242,7 +246,32 @@ private fun PlayPreferenceItems() {
 }
 
 @Composable
+private fun AppearanceEntry() {
+  val nav = LocalNavController.current
+  val theme = LocalTheme.current
+  Preference(
+    onClick = { nav.navigate(RouteAppearance) { launchSingleTop = true } },
+    title = stringResource(R.string.appearance_title),
+    content = stringResource(theme.skin.labelRes),
+    leading = {
+      Icon(
+        modifier = Modifier.padding(end = 24.dp),
+        painter = painterResource(R.drawable.ic_palette_24dp),
+        contentDescription = null,
+        tint = theme.highlight
+      )
+    }
+  )
+}
+
+@Composable
 private fun ColorPreferenceItems() {
+  AppearanceEntry()
+  TextSecondary(
+    stringResource(R.string.appearance_legacy),
+    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    maxLine = Int.MAX_VALUE
+  )
   DarkThemeLogic()
 
   BlackThemeLogic()

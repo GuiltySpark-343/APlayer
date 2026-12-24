@@ -134,7 +134,6 @@ fun TagFilterScreen() {
         LazyColumn(modifier = Modifier.weight(1f)) {
           itemsIndexed(songs, key = { _, song -> song.id }) { pos, song ->
             ListSong(
-              modifier = Modifier.height(64.dp),
               song = song,
               modelParent = song,
               selected = false,

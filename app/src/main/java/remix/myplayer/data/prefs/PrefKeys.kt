@@ -225,6 +225,13 @@ object PrefKeys {
     const val DARK_THEME = "dark_theme"
     const val BLACK_THEME = "black_theme"
     const val COLOR_NAVIGATION = "color_navigation"
+    const val SKIN = "appearance_skin"
+    const val PLAYER = "appearance_player"
+    const val VINYL = "appearance_vinyl"
+    const val PHOTO = "appearance_photo"
+    const val COVER = "appearance_cover"
+    const val MOTION = "appearance_motion"
+    const val MODE = "appearance_mode"
 
     override val latestVersion = 1
   }

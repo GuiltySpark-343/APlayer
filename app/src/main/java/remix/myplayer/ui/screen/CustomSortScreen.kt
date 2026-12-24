@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -24,7 +23,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -68,7 +66,7 @@ fun CustomSortScreen(id: Long) {
       Box(
         modifier = Modifier
           .size(48.dp)
-          .background(color = LocalTheme.current.secondary, shape = CircleShape)
+          .background(color = LocalTheme.current.accent, shape = LocalTheme.current.controlShape)
           .clickableWithoutRipple {
             val playList = playList ?: return@clickableWithoutRipple
 
@@ -89,7 +87,7 @@ fun CustomSortScreen(id: Long) {
         Icon(
           painterResource(R.drawable.ic_save_white_24dp),
           contentDescription = "CustomSortSave",
-          tint = Color.White
+          tint = LocalTheme.current.onAccent
         )
       }
     }

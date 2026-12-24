@@ -1,0 +1,157 @@
+package remix.myplayer.ui.theme
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import remix.myplayer.ReportTest
+import remix.myplayer.data.prefs.SettingPrefs
+import remix.myplayer.data.prefs.ThemePrefs
+import remix.myplayer.ui.nav.LocalNavController
+import remix.myplayer.ui.nav.RouteAppearance
+import remix.myplayer.ui.nav.RouteSetting
+import remix.myplayer.ui.screen.home.LibraryTitle
+import remix.myplayer.ui.screen.setting.AppearanceScreen
+import remix.myplayer.ui.screen.setting.SettingScreen
+import remix.myplayer.ui.widget.app.MiniPlayerControls
+
+@Config(qualifiers = "en")
+class AppearanceScreenTest : ReportTest() {
+  @get:Rule val compose = createComposeRule()
+
+  private fun controller(): ThemeController {
+    val context = RuntimeEnvironment.getApplication()
+    return ThemeControllerImpl(ThemePrefs(context, SettingPrefs(context)))
+  }
+
+  @Test fun narrowSyncEntryRetainsAnAccessibleActionAtLargeTextSize() {
+    var checks = 0
+    compose.setContent {
+      ProvideAppFontScale(1.4f) {
+        Box(Modifier.width(76.dp)) {
+          LibraryTitle(true) { checks++ }
+        }
+      }
+    }
+    compose.onNodeWithContentDescription("Sync").assertIsDisplayed().performClick()
+    compose.runOnIdle { assertEquals(1, checks) }
+  }
+
+  @Test fun switchingSkinsNeverInvokesPlaybackAndBothMiniPlayerActionsStayDistinct() {
+    val controller = controller()
+    val actions = mutableListOf<String>()
+    compose.setContent {
+      CompositionLocalProvider(LocalTheme provides controller.appTheme) {
+        MiniPlayerControls(false, onPlayPause = { actions.add("toggle") }, onNext = { actions.add("next") })
+      }
+    }
+    for (skin in Skin.entries) {
+      compose.runOnIdle { controller.setAppearance(Appearance(skin = skin)) }
+      compose.onNodeWithContentDescription("Play/Pause").assertIsDisplayed()
+      compose.onNodeWithContentDescription("Next").assertIsDisplayed()
+    }
+    compose.runOnIdle { assertEquals(emptyList<String>(), actions) }
+    compose.onNodeWithContentDescription("Play/Pause").performClick()
+    compose.onNodeWithContentDescription("Next").performClick()
+    compose.runOnIdle { assertEquals(listOf("toggle", "next"), actions) }
+  }
+
+  @Test fun themesAreDirectlyReachableFromSettings() {
+    val settings = controller()
+    compose.setContent {
+      val nav = rememberNavController()
+      CompositionLocalProvider(LocalNavController provides nav, LocalThemeController provides settings) {
+        NavHost(nav, startDestination = RouteSetting) {
+          composable(RouteSetting) { SettingScreen() }
+          composable(RouteAppearance) { AppearanceScreen() }
+        }
+      }
+    }
+    compose.onNodeWithText("Themes & appearance").assertIsDisplayed().performClick()
+    compose.onNodeWithText("Classic").assertIsSelected()
+  }
+
+  @Config(qualifiers = "zh-rCN-w320dp-h480dp")
+  @Test fun compactChineseSelectorAtLargeTextSizeKeepsStylesIndependent() {
+    val settings = controller()
+    compose.setContent {
+      CompositionLocalProvider(
+        LocalNavController provides rememberNavController(),
+        LocalThemeController provides settings,
+        LocalTheme provides settings.appTheme
+      ) {
+        ProvideAppFontScale(1.4f) { APlayerTheme { AppearanceScreen() } }
+      }
+    }
+    fun click(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+    click("拾年")
+    click("邮戳")
+    click("专辑封面")
+    click("宽幅")
+    click("山岚")
+    compose.onNodeWithText("宽幅").assertIsSelected()
+    click("跟随主题")
+    compose.runOnIdle {
+      val saved = controller().appTheme.appearance
+      assertEquals(PlayerLook.MOON, saved.resolvedPlayer)
+      assertEquals(PhotoStyle.STAMP, saved.photo)
+      assertEquals(CoverStyle.WIDE, saved.cover)
+    }
+  }
+
+  @Test fun choosingAThemeKeepsAPinnedPlayerAndRestoreReturnsToOriginalAppearance() {
+    val settings = controller()
+    compose.setContent {
+      CompositionLocalProvider(
+        LocalNavController provides rememberNavController(),
+        LocalThemeController provides settings,
+        LocalTheme provides settings.appTheme
+      ) {
+        APlayerTheme { AppearanceScreen() }
+      }
+    }
+    fun click(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+    click("Turntable")
+    click("Amber")
+    click("Night flight")
+    click("Light")
+    click("Player motion")
+    compose.onNodeWithText("Turntable").assertIsSelected()
+    compose.runOnIdle {
+      val restored = controller().appTheme
+      assertEquals(Skin.PULSE, restored.appearance.skin)
+      assertEquals(PlayerLook.VINYL, restored.appearance.resolvedPlayer)
+      assertEquals(VinylMaterial.AMBER, restored.appearance.vinyl)
+      assertTrue(restored.isLight)
+      assertFalse(restored.appearance.motion)
+    }
+    click("Restore Classic")
+    compose.onNodeWithText("Classic").assertIsSelected()
+    compose.onNodeWithText("Follow theme").assertIsSelected()
+    compose.runOnIdle {
+      val restored = controller().appTheme.appearance
+      assertTrue(restored.isClassicPlayer)
+      assertEquals(AppearanceMode.RECOMMENDED, restored.mode)
+      assertEquals(VinylMaterial.AMBER, restored.vinyl)
+      assertFalse(restored.motion)
+    }
+  }
+}

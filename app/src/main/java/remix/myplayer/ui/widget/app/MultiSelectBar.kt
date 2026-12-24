@@ -10,7 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
@@ -31,6 +30,8 @@ import remix.myplayer.R
 import remix.myplayer.data.db.room.entity.PlayList
 import remix.myplayer.data.model.audio.APlayerModel
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.themeBackdrop
+import remix.myplayer.ui.widget.common.appBarColors
 import remix.myplayer.viewmodel.MultiSelectState
 import remix.myplayer.viewmodel.libraryViewModel
 import remix.myplayer.viewmodel.mainViewModel
@@ -50,17 +51,13 @@ fun MultiSelectBar(
   val settingVM = settingViewModel
   val playbackVM = playbackViewModel
   val theme = LocalTheme.current
-  val tintColor = if (theme.isPrimaryLight) Color.Black else Color.White
+  val tintColor = theme.barContent
   val scope = rememberCoroutineScope()
 
   TopAppBar(
     scrollBehavior = scrollBehavior,
-    colors = TopAppBarDefaults.topAppBarColors(
-      containerColor = theme.primary,
-      scrolledContainerColor = theme.primary,
-      navigationIconContentColor = Color.White,
-      actionIconContentColor = Color.White,
-    ),
+    modifier = if (theme.isClassic) Modifier else Modifier.themeBackdrop(theme),
+    colors = appBarColors(),
     title = {
       Text(
         stringResource(R.string.song_list_select_title_format, state.selectedModels.size),
@@ -132,7 +129,7 @@ fun MultiSelectBar(
             text = {
               Text(
                 stringResource(R.string.select_all),
-                color = if (theme.isLight) Color.Black else Color.White,
+                color = theme.textPrimary,
                 fontSize = 16.sp
               )
             },

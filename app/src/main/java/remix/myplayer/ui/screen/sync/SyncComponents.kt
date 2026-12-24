@@ -3,6 +3,7 @@ package remix.myplayer.ui.screen.sync
 import android.provider.DocumentsContract
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,14 +31,17 @@ import androidx.compose.ui.unit.sp
 import java.util.Locale
 import remix.myplayer.R
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.Skin
 
 @Composable
 internal fun Panel(accent: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+  val theme = LocalTheme.current
   val colors = MaterialTheme.colorScheme
   Surface(
     modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(20.dp),
-    color = if (accent) colors.primary.copy(alpha = 0.09f) else colors.surface,
+    shape = if (theme.isClassic) RoundedCornerShape(20.dp) else theme.cardShape,
+    border = if (theme.isClassic) null else BorderStroke(1.dp, theme.outline),
+    color = if (accent) theme.selection else colors.surface,
     contentColor = colors.onSurface
   ) {
     Column(
@@ -48,7 +53,9 @@ internal fun Panel(accent: Boolean = false, content: @Composable ColumnScope.() 
 
 @Composable
 internal fun Heading(@StringRes text: Int) {
-  Text(stringResource(text), fontSize = 19.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+  val theme = LocalTheme.current
+  Text(stringResource(text), fontFamily = theme.headingFont, fontSize = if (theme.isClassic) 19.sp else theme.titleSize,
+    lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -58,7 +65,15 @@ internal fun Hint(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 internal fun PrimaryAction(@StringRes title: Int, enabled: Boolean = true, action: () -> Unit) {
-  Button(action, Modifier.fillMaxWidth(), enabled = enabled, shape = RoundedCornerShape(14.dp)) {
+  val theme = LocalTheme.current
+  Button(
+    action, Modifier.fillMaxWidth(), enabled = enabled,
+    shape = if (theme.isClassic) RoundedCornerShape(14.dp) else theme.controlShape,
+    border = if (theme.skin == Skin.POP) BorderStroke(1.dp, theme.outline) else null,
+    colors = if (theme.isClassic) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
+      containerColor = theme.accent, contentColor = theme.onAccent
+    )
+  ) {
     Text(stringResource(title), modifier = Modifier.padding(vertical = 5.dp), fontWeight = FontWeight.Medium)
   }
 }

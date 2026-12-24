@@ -63,6 +63,7 @@ import remix.myplayer.ui.screen.crop.CropScreen
 import remix.myplayer.ui.screen.detail.DetailScreen
 import remix.myplayer.ui.screen.history.HistoryScreen
 import remix.myplayer.ui.screen.home.HomeScreen
+import remix.myplayer.ui.screen.setting.AppearanceScreen
 import remix.myplayer.ui.screen.setting.SettingDetailScreen
 import remix.myplayer.ui.screen.setting.SettingScreen
 import remix.myplayer.ui.screen.setting.ReplayGainSettingScreen
@@ -76,6 +77,7 @@ import kotlin.reflect.typeOf
 
 const val RouteHome = "home"
 const val RouteSetting = "setting"
+const val RouteAppearance = "appearance"
 const val RouteSettingDetail = "setting_detail"
 const val RouteReplayGain = "replay_gain"
 const val RouteSongChoose = "song_choose"
@@ -152,6 +154,10 @@ fun AppNav() {
             ) {
               val category = it.arguments?.getString("category") ?: return@normalAnimatedScreen
               SettingDetailScreen(category)
+            }
+
+            normalAnimatedScreen(RouteAppearance) {
+              AppearanceScreen()
             }
 
             normalAnimatedScreen(RouteReplayGain) {

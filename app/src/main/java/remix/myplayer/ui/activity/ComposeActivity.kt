@@ -11,9 +11,9 @@ import androidx.compose.foundation.gestures.snapTo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
@@ -43,7 +43,8 @@ import remix.myplayer.ui.theme.LocalTheme
 import remix.myplayer.ui.theme.LocalThemeController
 import remix.myplayer.ui.theme.ProvideAppFontScale
 import remix.myplayer.ui.theme.ThemeController
-import remix.myplayer.util.ThemeUtil
+import remix.myplayer.ui.theme.NavigationBarBackground
+import remix.myplayer.ui.theme.Skin
 import remix.myplayer.viewmodel.LibraryViewModel
 import remix.myplayer.viewmodel.MainViewModel
 import remix.myplayer.viewmodel.PlaybackViewModel
@@ -66,6 +67,7 @@ class ComposeActivity : BaseMusicActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
+    themeController.onSystemThemeChanged(resources.configuration.uiMode)
     addMusicServiceEventListener(libraryViewModel)
     addMusicServiceEventListener(playbackViewModel)
 
@@ -77,18 +79,8 @@ class ComposeActivity : BaseMusicActivity() {
     )
     setContent {
       AppCompositionLocalProvider(themeController) {
-        val theme = LocalTheme.current
-        val color = if (theme.coloredNaviBar) {
-          theme.primary
-        } else {
-          Color.White
-        }
-        // TODO
-        window.navigationBarColor = color.toArgb()
-        ThemeUtil.setLightNavigationBarAuto(this, theme.isPrimaryLight)
-
         APlayerTheme {
-          AppNav()
+          NavigationBarBackground { AppNav() }
         }
       }
     }
@@ -172,13 +164,19 @@ fun AppCompositionLocalProvider(
 ) {
   CompositionLocalProvider(
     LocalThemeController provides themeController,
-    LocalTheme provides themeController.appTheme,
     LocalNavController provides rememberNavController()
   ) {
     ProvideViewModels {
       val settingState by settingViewModel.settingsState.collectAsStateWithLifecycle()
-      ProvideAppFontScale(settingState.common.uiFontScale) {
-        content()
+      val base = themeController.appTheme
+      // Subscribe only to artwork changes. Playback progress stays local to the player.
+      val color = if (base.skin == Skin.FLOW) {
+        val swatch by remix.myplayer.viewmodel.playbackViewModel.swatch.collectAsStateWithLifecycle()
+        swatch.takeUnless { it === PlaybackViewModel.defaultSwatch }?.rgb
+      } else null
+      val theme = remember(base, color) { base.withSwatch(color?.let { Color(it) }) }
+      CompositionLocalProvider(LocalTheme provides theme) {
+        ProvideAppFontScale(settingState.common.uiFontScale, content)
       }
     }
   }

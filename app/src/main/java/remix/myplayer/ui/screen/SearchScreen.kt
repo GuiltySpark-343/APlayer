@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -163,7 +163,6 @@ fun SearchScreen() {
             val isPlayingSong = playbackState.song.id == song.id
 
             ListSong(
-              modifier = Modifier.height(64.dp),
               song = song,
               modelParent = song,
               selected = selected,
@@ -234,7 +233,8 @@ private fun SongSearchBar(textFieldState: TextFieldState, onSearch: (String) -> 
         },
         modifier = Modifier.fillMaxSize(),
         singleLine = true,
-        textStyle = TextStyle(fontSize = fontSize),
+        textStyle = TextStyle(fontSize = fontSize, color = theme.barContent),
+        cursorBrush = SolidColor(theme.barContent),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = {
           onSearch(query)
@@ -250,7 +250,7 @@ private fun SongSearchBar(textFieldState: TextFieldState, onSearch: (String) -> 
               visualTransformation = VisualTransformation.None,
               interactionSource = interactionSource,
               placeholder = {
-                TextPrimary(stringResource(R.string.search_hint), fontSize = fontSize)
+                TextPrimary(stringResource(R.string.search_hint), fontSize = fontSize, color = theme.barContent)
               },
               trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -261,7 +261,7 @@ private fun SongSearchBar(textFieldState: TextFieldState, onSearch: (String) -> 
                     Icon(
                       modifier = Modifier.size(20.dp),
                       imageVector = Icons.Filled.Clear,
-                      tint = theme.textPrimary,
+                      tint = theme.barContent,
                       contentDescription = "SearchClear"
                     )
                   }
@@ -271,11 +271,11 @@ private fun SongSearchBar(textFieldState: TextFieldState, onSearch: (String) -> 
               colors = TextFieldDefaults.colors().copy(
                 unfocusedContainerColor = Color.Transparent,
                 focusedContainerColor = Color.Transparent,
-                cursorColor = theme.primary,
-                focusedTextColor = theme.textPrimary,
-                unfocusedTextColor = theme.textPrimary,
-                focusedIndicatorColor = theme.primary,
-                unfocusedIndicatorColor = theme.primary
+                cursorColor = theme.barContent,
+                focusedTextColor = theme.barContent,
+                unfocusedTextColor = theme.barContent,
+                focusedIndicatorColor = theme.barContent,
+                unfocusedIndicatorColor = theme.barContent
               ),
               contentPadding = TextFieldDefaults.contentPaddingWithoutLabel(),
               container = {},

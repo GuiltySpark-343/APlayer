@@ -1,13 +1,11 @@
 package remix.myplayer.ui.widget.library.list
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,33 +36,32 @@ fun ListItem(
   val theme = LocalTheme.current
   Row(
     modifier = modifier
+      .libraryRow(theme, selected)
       .combinedClickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = ripple(color = theme.ripple),
         onClick = onClick,
         onLongClick = onLongClick
-      )
-      .background(if (selected) theme.select else theme.mainBackground),
+      ),
     verticalAlignment = Alignment.CenterVertically
   ) {
     GlideCover(
       modifier = Modifier
         .padding(start = 8.dp)
-        .size(42.dp),
+        .size(if (theme.isClassic) 42.dp else theme.coverSize),
       model = model,
-      circle = false
+      circle = !theme.isClassic
     )
 
     Column(
       modifier = Modifier
         .weight(1f)
-        .fillMaxHeight()
-        .padding(horizontal = 8.dp),
+        .padding(horizontal = 8.dp, vertical = 6.dp),
       verticalArrangement = Arrangement.Center
     ) {
-      TextPrimary(text = text1)
+      TextPrimary(text = text1, fontSize = theme.bodySize)
       Spacer(modifier = Modifier.height(6.dp))
-      TextSecondary(text = text2)
+      TextSecondary(text = text2, fontSize = theme.captionSize)
     }
 
     LibraryItemPopupButton(model = model, enabled = popupEnabled)

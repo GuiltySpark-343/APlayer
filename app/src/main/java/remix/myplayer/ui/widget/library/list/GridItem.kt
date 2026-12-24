@@ -7,9 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
@@ -41,38 +40,38 @@ fun GridItem(
     modifier = Modifier
       .padding(start = 3.dp, top = 4.dp, end = 3.dp, bottom = 4.dp)
       .fillMaxWidth()
+      .then(if (theme.isClassic) Modifier else Modifier.clip(theme.cardShape))
       .combinedClickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = ripple(color = theme.ripple),
         onClick = { onClick() },
         onLongClick = { onLongClick() }
       )
-      .background(if (selected) theme.select else theme.mainBackground)
+      .background(if (selected) theme.select else if (theme.isClassic) theme.mainBackground else theme.surface)
   ) {
     GlideCover(
       modifier = Modifier
         .fillMaxWidth()
         .aspectRatio(1f)
-        .clip(RoundedCornerShape(2.dp)),
+        .clip(if (theme.isClassic) RoundedCornerShape(2.dp) else theme.cardShape),
       model = model,
       circle = false
     )
 
     Row(
       modifier = Modifier
-        .height(58.dp),
+        .heightIn(min = if (theme.isClassic) 58.dp else theme.rowHeight),
       verticalAlignment = Alignment.CenterVertically
     ) {
       Column(
         modifier = Modifier
-          .padding(start = 10.dp)
-          .fillMaxHeight()
+          .padding(start = 10.dp, top = 6.dp, bottom = 6.dp)
           .weight(1f),
         verticalArrangement = Arrangement.Center
       ) {
-        TextPrimary(text = text1)
+        TextPrimary(text = text1, fontSize = theme.bodySize)
         if (text2 != null) {
-          TextSecondary(text2)
+          TextSecondary(text2, fontSize = theme.captionSize)
         }
       }
 

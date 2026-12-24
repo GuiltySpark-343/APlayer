@@ -21,8 +21,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,8 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,25 +72,11 @@ internal fun LibrarySyncScreen(automatic: Boolean) {
   }
 
   val theme = LocalTheme.current
-  val base = if (theme.isLight) lightColorScheme() else darkColorScheme()
-  val tint = theme.primary
-  // Keep the chosen hue legible on both the white sheet and the tinted result card.
-  val ink = remember(tint, theme.isLight) {
-    val light = theme.isLight
-    val target = if (light) Color.Black else Color.White
-    (0..20).asSequence().map { lerp(tint, target, it / 20f) }
-      .first { if (light) it.luminance() <= 0.14f else it.luminance() >= 0.35f }
-  }
-  MaterialTheme(colorScheme = base.copy(
-    primary = ink, onPrimary = if (theme.isLight) Color.White else Color.Black,
-    onSurface = theme.textPrimary, surface = if (theme.isLight) Color.White else Color(0xFF202124)
-  )) {
-    Scaffold(
-      topBar = { CommonAppBar(title = stringResource(R.string.sync_library), actions = emptyList()) },
-      containerColor = if (theme.isLight) Color(0xFFF3F5F6) else theme.mainBackground
-    ) { padding ->
-      SyncContent(ui, controller, Modifier.padding(padding))
-    }
+  Scaffold(
+    topBar = { CommonAppBar(title = stringResource(R.string.sync_library), actions = emptyList()) },
+    containerColor = if (theme.isClassic && theme.isLight) Color(0xFFF3F5F6) else theme.mainBackground
+  ) { padding ->
+    SyncContent(ui, controller, Modifier.padding(padding))
   }
 }
 

@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -95,7 +95,7 @@ fun FolderItem(
   Box(
     modifier = Modifier
       .fillMaxWidth()
-      .height(56.dp)
+      .heightIn(min = if (theme.isClassic) 56.dp else theme.rowHeight)
       .combinedClickable(
         interactionSource = remember { MutableInteractionSource() },
         indication = ripple(color = theme.ripple),
@@ -107,7 +107,7 @@ fun FolderItem(
     Icon(
       painter = painterResource(id = R.drawable.ic_folder_24dp),
       contentDescription = "Folder Icon",
-      tint = theme.icon(),
+      tint = if (theme.isClassic) theme.icon() else theme.highlight,
       modifier = Modifier
         .padding(15.dp)
         .align(Alignment.CenterStart)
@@ -128,15 +128,15 @@ fun FolderItem(
 
     Column(
       modifier = Modifier
-        .fillMaxHeight()
+        .align(Alignment.CenterStart)
         .fillMaxWidth(0.6f)
         .padding(
           start = 15.dp + 24.dp + 15.dp,
         ),
       verticalArrangement = Arrangement.Center
     ) {
-      TextPrimary(text = folder.name ?: "", fontSize = 12.sp)
-      TextSecondary(text = folder.path, fontSize = 10.sp)
+      TextPrimary(text = folder.name ?: "", fontSize = if (theme.isClassic) 12.sp else theme.bodySize)
+      TextSecondary(text = folder.path, fontSize = if (theme.isClassic) 10.sp else theme.captionSize)
     }
 
   }

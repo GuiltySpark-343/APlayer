@@ -54,6 +54,8 @@ import remix.myplayer.ui.nav.RouteLastAdded
 import remix.myplayer.ui.nav.RouteSetting
 import remix.myplayer.ui.theme.AppTheme
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.readableForeground
+import remix.myplayer.ui.theme.themeBackdrop
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.library.GlideCover
 import remix.myplayer.util.Constants
@@ -84,7 +86,7 @@ fun Drawer(drawerState: DrawerState, vm: PlaybackViewModel = playbackViewModel) 
   val context = LocalContext.current
   val theme = LocalTheme.current
 
-  val drawerDefault = colorResource(
+  val drawerDefault = if (!theme.isClassic) theme.surface else colorResource(
     when (theme.theme) {
       LIGHT -> R.color.drawer_default_light
       DARK -> R.color.drawer_default_dark
@@ -92,7 +94,7 @@ fun Drawer(drawerState: DrawerState, vm: PlaybackViewModel = playbackViewModel) 
       else -> throw IllegalArgumentException("unknown theme: $theme")
     }
   )
-  val drawerEffect = colorResource(
+  val drawerEffect = if (!theme.isClassic) theme.selection else colorResource(
     when (theme.theme) {
       LIGHT -> R.color.drawer_effect_light
       DARK -> R.color.drawer_effect_dark
@@ -112,7 +114,7 @@ fun Drawer(drawerState: DrawerState, vm: PlaybackViewModel = playbackViewModel) 
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .background(theme.primary),
+        .then(if (theme.isClassic) Modifier.background(theme.primary) else Modifier.themeBackdrop(theme)),
       verticalArrangement = Arrangement.Center,
       horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -128,17 +130,18 @@ fun Drawer(drawerState: DrawerState, vm: PlaybackViewModel = playbackViewModel) 
           .padding(if (isPortrait) 20.dp else 12.dp)
           .size(if (isPortrait) 128.dp else 98.dp)
       )
+      val labelColor = if (theme.isClassic) AppTheme.darkenColor(theme.primary) else theme.accent
       Text(
         modifier = Modifier
           .background(
-            color = AppTheme.darkenColor(theme.primary),
-            shape = RoundedCornerShape(4.dp)
+            color = labelColor,
+            shape = if (theme.isClassic) RoundedCornerShape(4.dp) else theme.controlShape
           )
           .width(170.dp)
           .padding(horizontal = 8.dp, vertical = 6.dp),
         text = stringResource(R.string.play_now, playbackState.song.title),
         textAlign = TextAlign.Center,
-        color = theme.primaryReverse,
+        color = labelColor.readableForeground(),
         fontSize = if (isPortrait) 14.sp else 12.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
@@ -183,10 +186,10 @@ fun Drawer(drawerState: DrawerState, vm: PlaybackViewModel = playbackViewModel) 
               modifier = Modifier.padding(start = 8.dp),
               painter = painterResource(drawerIcons[index]),
               contentDescription = null,
-              tint = theme.primary
+              tint = theme.highlight
             )
           },
-          shape = RectangleShape,
+          shape = if (theme.isClassic) RectangleShape else theme.cardShape,
           colors = NavigationDrawerItemDefaults.colors(
             selectedContainerColor = drawerEffect,
             unselectedContainerColor = drawerDefault

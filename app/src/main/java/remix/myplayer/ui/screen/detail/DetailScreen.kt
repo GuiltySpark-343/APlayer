@@ -8,7 +8,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -147,7 +146,6 @@ fun DetailScreen(model: APlayerModel) {
           val isPlayingSong = playbackState.song.id == song.id
 
           ListSong(
-            modifier = Modifier.height(64.dp),
             song = song,
             modelParent = model,
             selected = selected,

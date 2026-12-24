@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -36,9 +37,9 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
 import remix.myplayer.ui.theme.APlayerTheme
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.Skin
 
 @Immutable
 data class LineSliderProperties(
@@ -55,12 +56,15 @@ val defaultLineSliderProperties
   @Composable
   get() = LineSliderProperties(
     trackHeight = 4.dp,
-    trackProgressColor = LocalTheme.current.primary,
-    trackBackgroundColor = Color((if (LocalTheme.current.isLight) "#ffe0e0e0" else "#ff424242").toColorInt()),
+    trackProgressColor = LocalTheme.current.highlight,
+    trackBackgroundColor = LocalTheme.current.textSecondary.copy(alpha = 0.28f),
     thumbWidth = 12.dp,
     thumbHeight = 12.dp,
-    thumbShape = CircleShape,
-    thumbColor = LocalTheme.current.primary,
+    thumbShape = when (LocalTheme.current.skin) {
+      Skin.WHITE, Skin.PULSE -> RoundedCornerShape(2.dp)
+      else -> CircleShape
+    },
+    thumbColor = LocalTheme.current.highlight,
   )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -163,7 +167,7 @@ private fun TrackPreview() {
       valueRange = 0f..255f
     ),
     progress = Color.Red,
-    background = Color((if (LocalTheme.current.isLight) "#ffe0e0e0" else "#ff424242").toColorInt())
+    background = defaultLineSliderProperties.trackBackgroundColor
   )
 }
 

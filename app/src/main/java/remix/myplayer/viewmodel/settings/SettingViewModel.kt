@@ -106,8 +106,8 @@ class SettingViewModel @Inject constructor(
       ),
     ),
     color = ColorSettings(
-      primaryColor = themeController.appTheme.primary,
-      secondaryColor = themeController.appTheme.secondary,
+      primaryColor = themeController.appTheme.classicPrimary,
+      secondaryColor = themeController.appTheme.classicSecondary,
       darkTheme = themeController.dark,
       blackTheme = themeController.black,
       coloredNaviBar = themeController.appTheme.coloredNaviBar

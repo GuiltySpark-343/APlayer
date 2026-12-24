@@ -22,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateSetOf
@@ -30,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -44,6 +42,8 @@ import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.MessageNotifier
 import remix.myplayer.ui.theme.APlayerTheme
 import remix.myplayer.ui.theme.LocalTheme
+import remix.myplayer.ui.theme.themeBackdrop
+import remix.myplayer.ui.widget.common.appBarColors
 import remix.myplayer.ui.widget.common.TextPrimary
 import remix.myplayer.ui.widget.common.TextSecondary
 import remix.myplayer.ui.widget.library.GlideCover
@@ -81,16 +81,17 @@ fun SongChooserScreen(id: Long, name: String, vm: LibraryViewModel = libraryView
           },
         painter = painterResource(R.drawable.ic_my_location_24dp),
         contentDescription = "SongChooseLocation",
-        tint = theme.primary
+        tint = theme.highlight
       )
     },
     topBar = {
       CenterAlignedTopAppBar(
+        modifier = if (theme.isClassic) Modifier else Modifier.themeBackdrop(theme),
         expandedHeight = 56.dp,
         title = {
           Text(
             stringResource(R.string.choose_song),
-            color = theme.textPrimaryReverse,
+            color = theme.barContent,
             fontSize = 16.sp
           )
         },
@@ -106,7 +107,7 @@ fun SongChooserScreen(id: Long, name: String, vm: LibraryViewModel = libraryView
           ) {
             Text(
               stringResource(R.string.cancel),
-              color = theme.textPrimaryReverse,
+              color = theme.barContent,
               fontSize = 14.sp
             )
           }
@@ -129,17 +130,12 @@ fun SongChooserScreen(id: Long, name: String, vm: LibraryViewModel = libraryView
           ) {
             Text(
               stringResource(R.string.confirm),
-              color = theme.textPrimaryReverse,
+              color = theme.barContent,
               fontSize = 14.sp
             )
           }
         },
-        colors = TopAppBarDefaults.topAppBarColors(
-          containerColor = LocalTheme.current.primary,
-          scrolledContainerColor = LocalTheme.current.primary,
-          navigationIconContentColor = Color.White,
-          actionIconContentColor = Color.White,
-        ),
+        colors = appBarColors(),
       )
     },
     containerColor = LocalTheme.current.mainBackground,
