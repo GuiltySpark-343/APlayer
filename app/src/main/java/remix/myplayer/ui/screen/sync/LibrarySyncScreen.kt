@@ -37,7 +37,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.withResumed
 import remix.myplayer.R
 import remix.myplayer.data.model.audio.PlayEventSource
 import remix.myplayer.data.model.audio.Song
@@ -62,15 +64,33 @@ internal fun playAdditionIntent(song: Song) = MusicUtil.makeCmdIntent(Command.PL
   .putExtra(MusicService.EXTRA_SONG, song)
 
 @Composable
+internal fun syncEntryState(automatic: Boolean, ui: SyncUi, enter: (Boolean) -> Unit): SyncUi {
+  // NavHost resumes this entry after the outgoing library finishes its transition.
+  // An already running job consumes the tap, even if cancelled before that point.
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  var entered by rememberSaveable { mutableStateOf(ui.busy) }
+  LaunchedEffect(lifecycle, automatic, ui.busy) {
+    when {
+      ui.busy -> entered = true
+      automatic && !entered -> lifecycle.withResumed {
+        entered = true
+        enter(true)
+      }
+      !entered || !ui.loaded -> {
+        entered = true
+        enter(false)
+      }
+    }
+  }
+  // Never offer a previous preview's confirmation while waiting to check again.
+  return if (automatic && !entered && !ui.busy) SyncUi() else ui
+}
+
+@Composable
 internal fun LibrarySyncScreen(automatic: Boolean) {
   val controller = hiltViewModel<SyncViewModel>().sync
-  val ui by controller.ui.collectAsStateWithLifecycle()
-  var entered by rememberSaveable { mutableStateOf(false) }
-  LaunchedEffect(Unit) {
-    if (!entered || !ui.loaded) controller.enter(automatic && !entered)
-    entered = true
-  }
-
+  val state by controller.ui.collectAsStateWithLifecycle()
+  val ui = syncEntryState(automatic, state, controller::enter)
   val theme = LocalTheme.current
   Scaffold(
     topBar = { CommonAppBar(title = stringResource(R.string.sync_library), actions = emptyList()) },
