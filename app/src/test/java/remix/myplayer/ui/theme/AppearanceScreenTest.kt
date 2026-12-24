@@ -3,15 +3,22 @@ package remix.myplayer.ui.theme
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +44,7 @@ import remix.myplayer.ui.nav.LocalNavController
 import remix.myplayer.ui.nav.RouteAppearance
 import remix.myplayer.ui.nav.RouteSetting
 import remix.myplayer.ui.screen.home.LibraryTitle
+import remix.myplayer.ui.screen.playing.PlayPauseButton
 import remix.myplayer.ui.screen.setting.AppearanceScreen
 import remix.myplayer.ui.screen.setting.SettingScreen
 import remix.myplayer.ui.widget.app.MiniPlayerControls
@@ -122,6 +130,49 @@ class AppearanceScreenTest : ReportTest() {
     compose.onNodeWithContentDescription("Play/Pause").performClick()
     compose.onNodeWithContentDescription("Next").performClick()
     compose.runOnIdle { assertEquals(listOf("toggle", "next"), actions) }
+  }
+
+  @GraphicsMode(GraphicsMode.Mode.NATIVE)
+  @Config(qualifiers = "en-w360dp-h640dp-xhdpi")
+  @Test fun fullAndMiniPlaybackButtonsKeepAllFourCornersInBothStates() {
+    val skin = mutableStateOf(Skin.POP)
+    val playing = mutableStateOf(false)
+    lateinit var view: View
+    compose.setContent {
+      view = LocalView.current
+      CompositionLocalProvider(LocalTheme provides AppTheme(appearance = Appearance(skin = skin.value))) {
+        Column(Modifier.background(Color.Magenta)) {
+          Row(Modifier.size(64.dp)) {
+            PlayPauseButton(playing.value, 64.dp, null, 0) {}
+          }
+          MiniPlayerControls(playing.value, {}, {})
+        }
+      }
+    }
+    val clipped = mutableListOf<String>()
+    for (look in listOf(Skin.POP, Skin.WHITE)) for (active in listOf(false, true)) {
+      compose.runOnIdle {
+        skin.value = look
+        playing.value = active
+      }
+      val bitmap = compose.runOnIdle {
+        Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+      }
+      val label = if (active) "Pause" else "Play"
+      for ((button, size) in listOf(label to 64.dp, "Play/Pause" to 40.dp)) {
+        val control = compose.onNodeWithContentDescription(button).assertHasClickAction()
+        if (button == "Play/Pause") control.assertTouchWidthIsEqualTo(48.dp)
+        val center = control.fetchSemanticsNode().boundsInRoot.center
+        // At 4.5dp from each edge the theme still paints a corner, a circle clips it.
+        val inset = with(compose.density) { (size / 2 - 4.5.dp).toPx() }
+        for (x in listOf(-inset, inset)) for (y in listOf(-inset, inset)) {
+          val color = bitmap.getPixel((center.x + x).toInt(), (center.y + y).toInt())
+          if (color == Color.Magenta.toArgb()) clipped += "$look $button $active ($x,$y)"
+        }
+      }
+      bitmap.recycle()
+    }
+    assertTrue(clipped.joinToString(), clipped.isEmpty())
   }
 
   @Test fun themesAreDirectlyReachableFromSettings() {

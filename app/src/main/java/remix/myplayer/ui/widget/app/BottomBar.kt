@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -174,18 +176,22 @@ internal fun MiniPlayerControls(isPlaying: Boolean, onPlayPause: () -> Unit, onN
     modifier = Modifier.padding(end = if (theme.isClassic) 8.dp else 4.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    IconButton(onClick = onPlayPause) {
-      val panel = if (theme.isClassic) Modifier else Modifier
-        .size(40.dp)
-        .background(theme.accent, theme.controlShape)
-        .then(if (theme.skin == Skin.POP) Modifier.border(1.5.dp, theme.textPrimary, theme.controlShape) else Modifier)
-        .padding(8.dp)
-      Icon(
-        painter = painterResource(toggle),
-        modifier = panel,
-        contentDescription = stringResource(R.string.play_pause),
-        tint = if (theme.isClassic) theme.textPrimary else theme.onAccent
-      )
+    if (theme.isClassic) {
+      IconButton(onClick = onPlayPause) {
+        Icon(painterResource(toggle), stringResource(R.string.play_pause), tint = theme.textPrimary)
+      }
+    } else {
+      FilledIconButton(
+        onClick = onPlayPause,
+        shape = theme.controlShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+          containerColor = theme.accent, contentColor = theme.onAccent
+        )
+      ) {
+        val panel = if (theme.skin == Skin.POP) Modifier.size(40.dp)
+          .border(1.5.dp, theme.textPrimary, theme.controlShape).padding(8.dp) else Modifier.size(24.dp)
+        Icon(painterResource(toggle), stringResource(R.string.play_pause), modifier = panel)
+      }
     }
     IconButton(onClick = onNext) {
       Icon(

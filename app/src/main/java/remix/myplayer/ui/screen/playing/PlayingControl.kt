@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -142,36 +143,9 @@ internal fun PlayingControl(
       )
     }
 
-    ControlButton(
-      onClick = {
-        sendLocalBroadcast(
-          Intent(MusicService.ACTION_CMD).putExtra(
-            MusicService.EXTRA_COMMAND,
-            Command.PLAY_PAUSE
-          )
-        )
-      },
-      buttonSize = buttonSize
-    ) {
-      if (!classic) {
-        PlayerPlayPause(playbackUiState.isPlaying, playPauseSize)
-        return@ControlButton
-      }
-      val size = with(LocalDensity.current) { playPauseSize.roundToPx() }
-      AndroidView(
-        factory = {
-          PlayPauseView(it).apply {
-            setBackgroundColor(Color.Transparent.toArgb())
-            layoutParams = ViewGroup.LayoutParams(size, size)
-          }
-        },
-        update = {
-          it.setBackgroundColor(swatch.rgb)
-          if (it.layoutParams.width != size || it.layoutParams.height != size) {
-            it.layoutParams = ViewGroup.LayoutParams(size, size)
-          }
-          it.updateState(playbackUiState.isPlaying, true)
-        }
+    PlayPauseButton(playbackUiState.isPlaying, playPauseSize, buttonSize, swatch.rgb) {
+      sendLocalBroadcast(
+        Intent(MusicService.ACTION_CMD).putExtra(MusicService.EXTRA_COMMAND, Command.PLAY_PAUSE)
       )
     }
 
@@ -220,6 +194,40 @@ internal fun PlayingControl(
         colorFilter = ColorFilter.tint(secondary)
       )
     }
+  }
+}
+
+@Composable
+internal fun RowScope.PlayPauseButton(
+  playing: Boolean,
+  playPauseSize: Dp,
+  buttonSize: Dp?,
+  swatch: Int,
+  onClick: () -> Unit
+) {
+  val theme = LocalTheme.current
+  val classic = theme.appearance.isClassicPlayer
+  ControlButton(onClick, buttonSize, shape = if (classic) CircleShape else theme.controlShape) {
+    if (!classic) {
+      PlayerPlayPause(playing, playPauseSize)
+      return@ControlButton
+    }
+    val size = with(LocalDensity.current) { playPauseSize.roundToPx() }
+    AndroidView(
+      factory = {
+        PlayPauseView(it).apply {
+          setBackgroundColor(Color.Transparent.toArgb())
+          layoutParams = ViewGroup.LayoutParams(size, size)
+        }
+      },
+      update = {
+        it.setBackgroundColor(swatch)
+        if (it.layoutParams.width != size || it.layoutParams.height != size) {
+          it.layoutParams = ViewGroup.LayoutParams(size, size)
+        }
+        it.updateState(playing, true)
+      }
+    )
   }
 }
 
@@ -330,6 +338,7 @@ private fun PlayQueueDialog(
 private fun RowScope.ControlButton(
   onClick: () -> Unit,
   buttonSize: Dp? = null,
+  shape: Shape = CircleShape,
   onLongPressStart: (() -> Unit)? = null,
   onLongPressEnd: (() -> Unit)? = null,
   content: @Composable BoxScope.() -> Unit
@@ -364,7 +373,7 @@ private fun RowScope.ControlButton(
         }
       )
   } else {
-    Modifier.clickWithRipple { onClick() }
+    Modifier.clip(shape).clickWithRipple(circle = false) { onClick() }
   }
   val isPortrait = LocalContext.current.isPortraitOrientation()
   val buttonModifier = if (!LocalTheme.current.appearance.isClassicPlayer) {
