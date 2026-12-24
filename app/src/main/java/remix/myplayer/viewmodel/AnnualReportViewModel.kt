@@ -76,17 +76,19 @@ class AnnualReportViewModel @Inject constructor(
       try {
         val years = playEventRepository.availableYears()
         ensureActive()
-        // An explicit link must never silently open a different year after the data changes.
-        val year = requestedYear ?: preferred?.takeIf { it in years } ?: years.firstOrNull() ?: currentYear()
+        // availableYears only contains playback. A selected year can have song_added alone.
+        val year = preferred ?: years.firstOrNull() ?: currentYear()
         _state.value = _state.value.copy(years = years, year = year)
         val report = playEventRepository.annualReport(year)
         ensureActive()
+        val canExport = report.plays > 0 || playEventRepository.hasEvents(year)
         val previous = previousReportOf(years, year)
         val colors = paletteColorsOf(report)
         val overrides = bestOverridesOf(year)
         ensureActive()
         _state.value = _state.value.copy(
           report = report,
+          canExport = canExport,
           previousReport = previous,
           paletteColors = colors,
           bestOverrides = overrides,
@@ -187,13 +189,11 @@ class AnnualReportViewModel @Inject constructor(
   }
 
   fun exportJsonl() {
+    val year = _state.value.year ?: return
     viewModelScope.launch {
-      val year = _state.value.year ?: return@launch
       val events = playEventRepository.eventsOf(year)
       if (events.isEmpty()) return@launch
-      val intent = withContext(Dispatchers.IO) {
-        writeAndShare(events)
-      }
+      val intent = writeAndShare(year, events)
       _state.value = _state.value.copy(
         exportIntent = intent,
         exportRequestId = _state.value.exportRequestId + 1
@@ -369,8 +369,7 @@ class AnnualReportViewModel @Inject constructor(
     }
   }
 
-  private suspend fun writeAndShare(events: List<PlayEvent>): Intent? = withContext(Dispatchers.IO) {
-    val year = _state.value.year ?: return@withContext null
+  private suspend fun writeAndShare(year: Int, events: List<PlayEvent>): Intent? = withContext(Dispatchers.IO) {
     val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "play_event")
     dir.mkdirs()
     val file = File(dir, "play-events-%d.jsonl".format(year))
@@ -444,6 +443,7 @@ data class ReportUiState(
   val years: List<Int> = emptyList(),
   val year: Int? = null,
   val report: AnnualReport? = null,
+  val canExport: Boolean = false,
   val previousReport: AnnualReport? = null,
   /** S2 音乐颜色：按 Top 歌曲顺序的专辑封面主色（去重）。 */
   val paletteColors: List<Int> = emptyList(),

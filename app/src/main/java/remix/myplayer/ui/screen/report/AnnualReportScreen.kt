@@ -102,9 +102,9 @@ fun AnnualReportScreen(
   var preview by rememberSaveable(state.year) { mutableStateOf(false) }
   val tokens = remember(state.paletteColors, theme) { reportTokensFor(state.paletteColors, theme) }
   val context = LocalContext.current
-  val hasData = (state.report?.plays ?: 0) > 0
-  val showStory = story && hasData
-  val secondary = story != startWithStory && hasData
+  val hasPlayback = (state.report?.plays ?: 0) > 0
+  val showStory = story && hasPlayback
+  val secondary = story != startWithStory && hasPlayback
   val compact = LocalConfiguration.current.screenWidthDp < 350 * LocalDensity.current.fontScale
   BackHandler(enabled = secondary) { story = startWithStory }
   LaunchedEffect(viewModel) {
@@ -131,7 +131,7 @@ fun AnnualReportScreen(
     LocalReportTokens provides tokens,
     LocalReduceMotion provides (!theme.appearance.motion || !systemMotionEnabled())
   ) {
-    if (preview && hasData) {
+    if (preview && hasPlayback) {
       LaunchedEffect(tokens) { viewModel.generatePoster(tokens) }
       val dismiss = {
         preview = false
@@ -164,7 +164,7 @@ fun AnnualReportScreen(
             else stringResource(if (compact) R.string.report_short else R.string.report_header),
           onBack = { if (secondary) story = startWithStory else nav.popBackStack() }
         ) {
-          if (hasData) {
+          if (hasPlayback) {
             if (!showStory) {
               IconButton(onClick = { preview = true }) {
                 Icon(Icons.Default.Share, stringResource(R.string.share_card))
@@ -200,7 +200,8 @@ fun AnnualReportScreen(
                 onExport = viewModel::exportJsonl,
                 onImport = { importLauncher.launch("*/*") },
                 onClear = viewModel::clear,
-                hasData = hasData
+                hasPlayback = hasPlayback,
+                canExport = state.canExport
               )
             }
           }
@@ -787,7 +788,8 @@ internal fun ActionRow(
   onExport: () -> Unit,
   onImport: () -> Unit,
   onClear: () -> Unit,
-  hasData: Boolean = true
+  hasPlayback: Boolean = true,
+  canExport: Boolean = hasPlayback
 ) {
   val clearState = rememberDialogState()
   ClearPlayStatsDialog(clearState, onClear)
@@ -796,13 +798,15 @@ internal fun ActionRow(
     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
     horizontalArrangement = Arrangement.spacedBy(8.dp)
   ) {
-    if (hasData) {
+    if (hasPlayback) {
       SectionButton(text = stringResource(R.string.generate_playlist), onClick = onGeneratePlaylist)
       SectionButton(text = stringResource(R.string.share_card), onClick = onShareCard)
+    }
+    if (canExport) {
       SectionButton(text = stringResource(R.string.export_jsonl), onClick = onExport)
     }
     SectionButton(text = stringResource(R.string.import_jsonl), onClick = onImport)
-    if (hasData) SectionButton(text = stringResource(R.string.clear_play_stats), onClick = clearState::show)
+    if (hasPlayback) SectionButton(text = stringResource(R.string.clear_play_stats), onClick = clearState::show)
   }
 }
 

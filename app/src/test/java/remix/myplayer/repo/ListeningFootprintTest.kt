@@ -25,6 +25,16 @@ class ListeningFootprintTest : ReportTest() {
 
   @After fun close() = db.close()
 
+  @Test fun exportAvailabilityCoversEveryEventTypeWithoutChangingTheListeningYears() = runBlocking {
+    repository.record(event("added").copy(year = 2020, eventType = "song_added"))
+    repository.record(event("played").copy(year = 2024))
+    for (year in 2019..2025) {
+      assertEquals(repository.eventsOf(year).isNotEmpty(), repository.hasEvents(year))
+    }
+    assertEquals(listOf(2024), repository.availableYears())
+    assertEquals(2, db.playEventDao().countAll())
+  }
+
   @Test fun reportsOnlyPlaybackForTheCanonicalSongAndNeverWritesEvents() = runBlocking {
     val other = song.copy(artist = "Other")
     val otherId = CanonicalIdProvider().canonicalId(other)

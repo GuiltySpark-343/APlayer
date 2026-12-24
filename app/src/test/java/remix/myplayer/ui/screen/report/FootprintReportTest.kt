@@ -1,5 +1,8 @@
 package remix.myplayer.ui.screen.report
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
@@ -12,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.core.content.FileProvider
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -22,12 +26,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import remix.myplayer.ReportTest
 import remix.myplayer.data.db.room.AppDatabase
 import remix.myplayer.data.db.room.event
@@ -37,8 +44,10 @@ import remix.myplayer.repo.AlbumColorRepository
 import remix.myplayer.repo.PlayEventRepoImpl
 import remix.myplayer.repo.PlayListRepoImpl
 import remix.myplayer.ui.nav.LocalNavController
+import remix.myplayer.ui.nav.RouteAnnualReportStory
 import remix.myplayer.ui.nav.annualReportDestination
 import remix.myplayer.ui.nav.annualReportRoute
+import remix.myplayer.ui.screen.setting.SettingScreen
 import remix.myplayer.ui.theme.AppTheme
 import remix.myplayer.ui.theme.Appearance
 import remix.myplayer.ui.theme.LocalTheme
@@ -46,6 +55,8 @@ import remix.myplayer.ui.theme.ProvideAppFontScale
 import remix.myplayer.ui.theme.Skin
 import remix.myplayer.ui.theme.report.reportTokensFor
 import remix.myplayer.viewmodel.AnnualReportViewModel
+import java.io.File
+import java.util.Calendar
 
 @Config(qualifiers = "zh-rCN-w360dp-h760dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -75,6 +86,11 @@ class FootprintReportTest : ReportTest() {
       repository.record(event("first").copy(year = 2021, audioId = null))
       repository.record(event("latest").copy(year = 2025, audioId = null))
     }
+    mount(2021, startWithStory, scale)
+    assertEquals(2021, model.state.value.report?.year)
+  }
+
+  private fun mount(requested: Int?, startWithStory: Boolean = false, scale: Float = 1f) {
     compose.setContent {
       val nav = rememberNavController()
       CompositionLocalProvider(
@@ -85,20 +101,103 @@ class FootprintReportTest : ReportTest() {
         )
       ) {
         NavHost(nav, startDestination = "home") {
-          composable("home") { Text("home") }
+          composable("home") { if (requested == null) SettingScreen() else Text("home") }
+          composable(RouteAnnualReportStory) {
+            AnnualReportScreen(startWithStory = true, viewModel = model)
+          }
           annualReportDestination { year ->
             ProvideAppFontScale(scale) { AnnualReportScreen(year, startWithStory, model) }
           }
         }
       }
-      LaunchedEffect(nav) { nav.navigate(annualReportRoute(2021)) }
+      LaunchedEffect(nav) { if (requested != null) nav.navigate(annualReportRoute(requested)) }
     }
+    if (requested == null) compose.onNodeWithText("年度听歌报告").performClick()
     awaitResult { !model.state.value.loading }
-    assertEquals(2021, model.state.value.report?.year)
     compose.waitForIdle()
   }
 
   private fun back() = compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+  @Test fun themedSettingsOpensTheStoryAndReturnsThroughItAfterChangingSkin() {
+    runBlocking { repository.record(event("latest").copy(year = 2025, audioId = null)) }
+    mount(null)
+    compose.onNodeWithText("查看全部数据").assertIsDisplayed().performClick()
+    compose.onNodeWithText("2025").assertIsSelected()
+    compose.runOnIdle { theme.value = Skin.CLASSIC }
+    back()
+    compose.onNodeWithText("查看全部数据").assertIsDisplayed()
+    back()
+    compose.onNodeWithText("年度听歌报告").assertIsDisplayed()
+  }
+
+  // Robolectric on Windows gives FileProvider host paths outside its Android storage root.
+  // Replace just the URI mapping. The app still writes the JSONL and starts the chooser.
+  @Implements(FileProvider::class, isInAndroidSdk = false)
+  class ExportProvider {
+    companion object {
+      @JvmStatic @Implementation
+      fun getUriForFile(context: Context, authority: String, file: File): Uri {
+        assertEquals(context.packageName + ".fileprovider", authority)
+        assertEquals(File(context.getExternalFilesDir(null), "play_event"), file.parentFile)
+        assertTrue(file.exists())
+        return Uri.Builder().scheme("content").authority(authority).appendPath(file.name).build()
+      }
+    }
+  }
+
+  @Test @Config(shadows = [ExportProvider::class])
+  fun storyFromSettingsCanExportTheCurrentYearWithSongAddedOnly() {
+    theme.value = Skin.CLASSIC
+    val year = Calendar.getInstance().get(Calendar.YEAR)
+    runBlocking { repository.record(event("added").copy(year = year, eventType = "song_added")) }
+    mount(null)
+    assertAddedExport(year)
+  }
+
+  @Test @Config(shadows = [ExportProvider::class])
+  fun selectedYearWithOnlySongAddedCanExportWithoutSwitchingToNewestPlayback() {
+    runBlocking {
+      repository.record(event("added").copy(year = 2021, eventType = "song_added"))
+      repository.record(event("later").copy(year = 2025, audioId = null))
+    }
+    mount(2021)
+    assertAddedExport(2021)
+    assertEquals(2, runBlocking { db.playEventDao().countAll() })
+  }
+
+  @Test fun missingYearKeepsTheImportActionWithoutOfferingAnEmptyExport() {
+    runBlocking { repository.record(event("other").copy(year = 2025, audioId = null)) }
+    mount(2021)
+    compose.onNodeWithText("2021").assertIsSelected()
+    compose.onNodeWithText("导入 JSONL").assertIsDisplayed()
+    compose.onNodeWithText("导出 JSONL").assertDoesNotExist()
+  }
+
+  private fun assertAddedExport(year: Int) {
+    compose.onNodeWithText(year.toString()).assertIsSelected()
+    compose.onNodeWithText("$year 年暂无听歌记录").assertIsDisplayed()
+    compose.onNodeWithText("导入 JSONL").assertIsDisplayed()
+    compose.onNodeWithText("生成年度歌单").assertDoesNotExist()
+    compose.onNodeWithText("分享卡片").assertDoesNotExist()
+    compose.onNodeWithText("清除播放统计数据").assertDoesNotExist()
+    compose.onNodeWithText("导出 JSONL").assertIsDisplayed().performClick()
+    awaitResult { model.state.value.exportRequestId == 1 }
+    compose.waitForIdle()
+    val chooser = shadowOf(compose.activity).nextStartedActivity
+    assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+    val send = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+    assertEquals(Intent.ACTION_SEND, send.action)
+    assertEquals("application/jsonl", send.type)
+    assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    val uri = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!
+    assertEquals("play-events-$year.jsonl", uri.lastPathSegment)
+    val file = File(context.getExternalFilesDir(null), "play_event/play-events-$year.jsonl")
+    val row = file.readLines().single()
+    assertTrue(row.contains("\"eventType\":\"song_added\""))
+    assertTrue(row.contains("\"eventId\":\"added\""))
+    assertEquals(year, model.state.value.year)
+  }
 
   @Test @Config(qualifiers = "en-w320dp-h480dp")
   fun narrowEnglishYearAndMonthlyControlsRemainAccessible() {

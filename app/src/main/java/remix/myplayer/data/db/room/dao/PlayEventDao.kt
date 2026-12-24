@@ -26,7 +26,10 @@ interface PlayEventDao {
   @Insert(onConflict = IGNORE)
   suspend fun insertIgnore(event: PlayEvent): Long
 
-  // 导出用：包税全部事件类型（playback + song_added）
+  // 导出包含全部事件类型（playback + song_added），仅判断入口可用性时无需读取事件明细。
+  @Query("SELECT EXISTS(SELECT 1 FROM play_events WHERE year = :year)")
+  suspend fun hasEvents(year: Int): Boolean
+
   @Query("SELECT * FROM play_events WHERE year = :year ORDER BY startedAt DESC")
   suspend fun selectByYear(year: Int): List<PlayEvent>
 

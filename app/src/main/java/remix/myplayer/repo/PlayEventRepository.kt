@@ -40,6 +40,8 @@ interface PlayEventRepository {
   /** P3-6：按季度的曲风分布（用于"曲风进化史"）。 */
   suspend fun genreByQuarter(year: Int): List<GenreQuarterCount>
 
+  suspend fun hasEvents(year: Int): Boolean
+
   suspend fun eventsOf(year: Int): List<PlayEvent>
 
   suspend fun clear()
@@ -81,6 +83,8 @@ class PlayEventRepoImpl @Inject constructor(
   }
 
   override suspend fun availableYears(): List<Int> = playEventDao.distinctYears()
+
+  override suspend fun hasEvents(year: Int): Boolean = playEventDao.hasEvents(year)
 
   override suspend fun eventsOf(year: Int): List<PlayEvent> = playEventDao.selectByYear(year)
 
